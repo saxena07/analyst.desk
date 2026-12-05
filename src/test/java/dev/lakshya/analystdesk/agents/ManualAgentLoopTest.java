@@ -65,7 +65,7 @@ class ManualAgentLoopTest {
     }
 
     private ManualAgentLoop loopWith(FakeModel model) {
-        return new ManualAgentLoop(model, registry, new ByteArrayResource("system".getBytes()));
+        return new ManualAgentLoop(model, registry::callbacks, new ByteArrayResource("system".getBytes()));
     }
 
     @Test
@@ -99,7 +99,7 @@ class ManualAgentLoopTest {
         LoopResult result = loopWith(model).run("q", 6);
 
         assertThat(result.status()).isEqualTo(LoopResult.Status.ANSWERED);
-        assertThat(result.trace().get(1).detail()).contains("NOT_FOUND").contains("Available years").contains("FY23");
+        assertThat(result.trace().get(2).detail()).contains("NOT_FOUND").contains("Available years").contains("FY23");
     }
 
     @Test

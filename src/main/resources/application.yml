@@ -15,6 +15,21 @@ spring:
         protocol: STREAMABLE
         streamable-http:
           mcp-endpoint: /mcp
+      client:
+        # LESSON: the agent is now an MCP CLIENT of this app's own server. In real life this URL would be
+        # another service; pointing it at ourselves lets us learn the client side without a second project.
+        # initialized: false => do not connect at startup (our own server is not listening yet at that moment).
+        initialized: false
+        request-timeout: 10s
+        # We build the tool provider ourselves (McpToolSource). The auto-registered one would also be picked up
+        # by our own MCP server and re-publish the remote tools, a loop.
+        toolcallback:
+          enabled: false
+        streamable-http:
+          connections:
+            analyst-desk:
+              url: http://localhost:8080
+              endpoint: /mcp
     google:
       genai:
         # Key comes from the environment only. Never commit it.

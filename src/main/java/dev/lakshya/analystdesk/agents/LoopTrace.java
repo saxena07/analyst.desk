@@ -9,12 +9,17 @@ import java.util.List;
 /** A step-by-step record of the loop, so you can see exactly what the model asked and what came back. */
 public class LoopTrace {
 
-    public enum Kind { MODEL_TURN, TOOL_CALL }
+    public enum Kind { DISCOVERY, MODEL_TURN, TOOL_CALL }
 
     public record Entry(int step, Kind kind, String detail, long millis) {
     }
 
     private final List<Entry> entries = new ArrayList<>();
+
+    void recordDiscovery(List<org.springframework.ai.tool.ToolCallback> tools, long millis) {
+        entries.add(new Entry(0, Kind.DISCOVERY, "discovered tools: "
+                + tools.stream().map(t -> t.getToolDefinition().name()).toList(), millis));
+    }
 
     void recordModelTurn(int step, AssistantMessage reply, long millis) {
         String detail = reply.hasToolCalls()

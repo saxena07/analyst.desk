@@ -1,6 +1,5 @@
 package dev.lakshya.analystdesk.agents;
 
-import dev.lakshya.analystdesk.tools.ToolRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -14,6 +13,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
@@ -30,13 +30,13 @@ public class ManualAgentLoop {
     private static final Logger log = LoggerFactory.getLogger(ManualAgentLoop.class);
 
     private final ChatModel chatModel;
-    private final ToolRegistry toolRegistry;
+    private final ToolSource toolSource;
     private final String systemPrompt;
 
-    public ManualAgentLoop(ChatModel chatModel, ToolRegistry toolRegistry,
+    public ManualAgentLoop(ChatModel chatModel, ToolSource toolSource,
                            @Value("classpath:llm/prompts/agent-loop.v2.st") Resource systemPrompt) {
         this.chatModel = chatModel;
-        this.toolRegistry = toolRegistry;
+        this.toolSource = toolSource;
         try {
             this.systemPrompt = systemPrompt.getContentAsString(StandardCharsets.UTF_8);
         } catch (IOException e) {
@@ -51,10 +51,16 @@ public class ManualAgentLoop {
         List<Message> messages = new ArrayList<>(List.of(
                 new SystemMessage(systemPrompt), new UserMessage(question)));
 
+        // LESSON: ask the source what tools exist, once per run. If the tools are remote this is a network call.
+        long d0 = System.nanoTime();
+        List<ToolCallback> tools = toolSource.tools();
+        trace.recordDiscovery(tools, millisSince(d0));
+        log.info("Tools available: {} ({} ms)", tools.stream().map(t -> t.getToolDefinition().name()).toList(), millisSince(d0));
+
         // LESSON: the tools are described to the model, but automatic execution is OFF.
         // Without this line the framework would run the loop for us and hide it.
         GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
-                .toolCallbacks(toolRegistry.callbacks())
+                .toolCallbacks(tools)
                 .internalToolExecutionEnabled(false)
                 .build();
 
@@ -78,7 +84,7 @@ public class ManualAgentLoop {
             List<ToolResponse> responses = new ArrayList<>();
             for (ToolCall call : reply.getToolCalls()) {
                 long t1 = System.nanoTime();
-                String result = toolRegistry.execute(call);
+                String result = ToolSource.execute(tools, call);
                 trace.recordToolCall(step, call, result, millisSince(t1));
                 log.info("Step {}: tool {}({}) -> {}", step, call.name(), call.arguments(), result);
                 responses.add(new ToolResponse(call.id(), call.name(), result));

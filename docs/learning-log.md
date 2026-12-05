@@ -25,3 +25,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - When would you use stdio instead of Streamable HTTP?
 - Why is a filing better as a resource than as a tool that returns the whole document?
 - What does the MCP server know about the model that calls it? (Hint: nothing.)
+
+## Phase 5 questions (you answer)
+- What does the client learn from the server during initialization?
+- What are the costs of going through MCP inside one process, and why do it anyway here?
+- How would you limit which server tools a given agent can see?
