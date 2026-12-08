@@ -34,3 +34,6 @@ build/
 
 ### Secrets ###
 .env
+
+### Large source documents (re-download; layout in docs/phases) ###
+data/docs/**/*.pdf

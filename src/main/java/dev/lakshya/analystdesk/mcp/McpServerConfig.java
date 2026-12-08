@@ -1,6 +1,7 @@
 package dev.lakshya.analystdesk.mcp;
 
 import dev.lakshya.analystdesk.tools.FinancialTools;
+import dev.lakshya.analystdesk.tools.SearchFilingsTool;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.context.annotation.Bean;
@@ -16,9 +17,9 @@ public class McpServerConfig {
     // reach /mcp (MCP Inspector, Claude Desktop, a script) could call it with no human approval. It stays
     // off the server until Phase 12 adds confirmation, and Phase 16 adds auth to the endpoint.
     @Bean
-    ToolCallbackProvider analystTools(FinancialTools financialTools) {
+    ToolCallbackProvider analystTools(FinancialTools financialTools, SearchFilingsTool searchFilings) {
         return MethodToolCallbackProvider.builder()
-                .toolObjects(financialTools)
+                .toolObjects(financialTools, searchFilings)
                 .build();
     }
 

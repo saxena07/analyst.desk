@@ -30,3 +30,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - What does the client learn from the server during initialization?
 - What are the costs of going through MCP inside one process, and why do it anyway here?
 - How would you limit which server tools a given agent can see?
+
+## Phase 6 questions (you answer)
+- Why is chunking a retrieval decision, not just a storage decision?
+- Why use a separate, cheaper embedding model instead of the chat model?
+- What happens to the answer when the right chunk is not in the top k?

@@ -44,7 +44,7 @@ class McpServerTest {
     @Test
     void listsTheReadOnlyToolsAndNotTheWriteTool() {
         var names = client.listTools().tools().stream().map(McpSchema.Tool::name).toList();
-        assertThat(names).containsExactlyInAnyOrder("getFinancials", "compareMetric", "computeCagr");
+        assertThat(names).containsExactlyInAnyOrder("getFinancials", "compareMetric", "computeCagr", "searchFilings");
         assertThat(names).doesNotContain("saveNote");
     }
 

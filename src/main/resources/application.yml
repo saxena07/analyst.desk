@@ -5,7 +5,21 @@ spring:
     import: optional:file:.env[.properties]
   application:
     name: analyst-desk
+  datasource:
+    url: jdbc:postgresql://localhost:5433/analystdesk
+    username: analyst
+    password: analyst
   ai:
+    model:
+      # Two model starters are on the classpath; say which one serves which job.
+      chat: google-genai
+      embedding: ollama
+    ollama:
+      base-url: http://localhost:11434
+      embedding:
+        options:
+          # A small dedicated embedding model (768 dimensions), not the chat model.
+          model: nomic-embed-text
     mcp:
       server:
         name: analyst-desk
@@ -47,3 +61,9 @@ analyst:
     docs: data/docs
   loop:
     max-steps: 6
+  rag:
+    # Sizes are in characters (about 4 per token): 3200 is roughly 800 tokens.
+    chunk-chars: 3200
+    overlap-chars: 400
+    top-k: 5
+    embedding-dimensions: 768

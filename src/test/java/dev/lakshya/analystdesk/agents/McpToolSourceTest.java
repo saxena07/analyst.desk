@@ -27,7 +27,7 @@ class McpToolSourceTest {
     @Test
     void discoversTheServerToolsAtRuntime() {
         var names = source.tools().stream().map(t -> t.getToolDefinition().name()).toList();
-        assertThat(names).containsExactlyInAnyOrder("getFinancials", "compareMetric", "computeCagr");
+        assertThat(names).containsExactlyInAnyOrder("getFinancials", "compareMetric", "computeCagr", "searchFilings");
     }
 
     @Test
