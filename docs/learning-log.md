@@ -35,3 +35,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - Why is chunking a retrieval decision, not just a storage decision?
 - Why use a separate, cheaper embedding model instead of the chat model?
 - What happens to the answer when the right chunk is not in the top k?
+
+## Phase 7 questions (you answer)
+- What does BM25 find that embeddings miss, and the reverse?
+- Why rerank only the top 20 instead of everything?
+- What is the cost of query rewriting, and when is it not worth it?

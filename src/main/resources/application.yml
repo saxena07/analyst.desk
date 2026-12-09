@@ -34,7 +34,8 @@ spring:
         # another service; pointing it at ourselves lets us learn the client side without a second project.
         # initialized: false => do not connect at startup (our own server is not listening yet at that moment).
         initialized: false
-        request-timeout: 10s
+        # A reranked search takes about 11 s (a Gemini call), so 10 s cut tool calls off.
+        request-timeout: 60s
         # We build the tool provider ourselves (McpToolSource). The auto-registered one would also be picked up
         # by our own MCP server and re-publish the remote tools, a loop.
         toolcallback:
@@ -61,9 +62,17 @@ analyst:
     docs: data/docs
   loop:
     max-steps: 6
+  evals:
+    retrieval-set: evals/retrieval-set.json
   rag:
     # Sizes are in characters (about 4 per token): 3200 is roughly 800 tokens.
     chunk-chars: 3200
     overlap-chars: 400
     top-k: 5
+    # How many first-stage candidates the hybrid, rerank and rewrite steps look at before keeping top-k.
+    candidates: 20
+    # Characters of each candidate shown to the reranker.
+    rerank-chars: 1600
+    # Which step of RetrievalConfig is the default Retriever. Set from docs/phases/retrieval-results.md.
+    retriever: "+rerank"
     embedding-dimensions: 768

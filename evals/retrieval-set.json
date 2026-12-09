@@ -1,0 +1,32 @@
+{
+  "about": "Retrieval test set for Phase 7. A retrieved chunk is a HIT when it is from the listed company and fiscal year and its page is in relevantPages. Labels were found by text search and then read by Claude against the chunk text, not independently checked by a person: spot-check a few before trusting small score differences. Questions are mostly written in different words from the report on purpose.",
+  "questions": [
+    {"id": "S1", "question": "What dividend per share did SBI propose on its Re 1 shares for FY24?", "company": "SBIN", "fiscalYear": "FY24", "relevantPages": [3], "tags": []},
+    {"id": "S2", "question": "What was SBI's provision coverage ratio including AUCA at the end of March 2024?", "company": "SBIN", "fiscalYear": "FY24", "relevantPages": [3], "tags": []},
+    {"id": "S3", "question": "By how much did State Bank of India's net profit grow in FY24?", "company": "SBIN", "fiscalYear": "FY24", "relevantPages": [2], "tags": []},
+    {"id": "S4", "question": "How has SBI's GNPA ratio moved over the last six years?", "company": "SBIN", "fiscalYear": "FY24", "relevantPages": [32], "tags": ["abbreviation"], "note": "The report says 'Gross NPA%', not GNPA."},
+    {"id": "S5", "question": "How does SBI use the bankruptcy code to recover from stressed borrowers?", "company": "SBIN", "fiscalYear": "FY24", "relevantPages": [33], "tags": ["paraphrase"]},
+    {"id": "S6", "question": "How does SBI test whether it has enough capital in a stress scenario?", "company": "SBIN", "fiscalYear": "FY24", "relevantPages": [60], "tags": ["paraphrase"], "note": "ICAAP."},
+    {"id": "S7", "question": "What is the YONO app, according to SBI?", "company": "SBIN", "fiscalYear": "FY24", "relevantPages": [4], "tags": []},
+    {"id": "S8", "question": "What is SBI doing to monitor fraud on electronic channels?", "company": "SBIN", "fiscalYear": "FY24", "relevantPages": [30], "tags": []},
+
+    {"id": "I1", "question": "What dividend per equity share did ICICI Bank's board recommend for FY24?", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [73, 228, 332], "tags": []},
+    {"id": "I2", "question": "What was ICICI Bank's gross NPA ratio at 31 March 2024?", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [126], "tags": []},
+    {"id": "I3", "question": "ICICI Bank PCR FY24", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [126, 133, 142], "tags": ["abbreviation", "terse"], "note": "The report spells out provision coverage ratio."},
+    {"id": "I4", "question": "What was ICICI Bank's NIM in fiscal 2024?", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [4, 7], "tags": ["abbreviation"]},
+    {"id": "I5", "question": "What was ICICI Bank's CET1 ratio at the end of March 2024?", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [15], "tags": ["abbreviation"]},
+    {"id": "I6", "question": "What was ICICI Bank's average liquidity coverage ratio in the March 2024 quarter?", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [127], "tags": []},
+    {"id": "I7", "question": "Which bank's mobile app has more than 30 million users?", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [5], "tags": ["no-bank-named"]},
+    {"id": "I8", "question": "How much of ICICI Bank's energy came from renewable sources in fiscal 2024?", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [43], "tags": []},
+    {"id": "I9", "question": "Which bank reported a fall in Scope 2 emissions in fiscal 2024?", "company": "ICICIBANK", "fiscalYear": "FY24", "relevantPages": [9, 43], "tags": ["no-bank-named"]},
+
+    {"id": "H1", "question": "What dividend per share did HDFC Bank pay for FY24?", "company": "HDFCBANK", "fiscalYear": "FY24", "relevantPages": [4, 27, 28], "tags": []},
+    {"id": "H2", "question": "What was HDFC Bank's capital adequacy ratio at 31 March 2024?", "company": "HDFCBANK", "fiscalYear": "FY24", "relevantPages": [9, 27, 211], "tags": ["hard-negative"], "note": "p.13 gives 19.25%, but that is a subsidiary (HDBFSL), not the bank."},
+    {"id": "H3", "question": "What was HDFC Bank's gross NPA ratio in FY24?", "company": "HDFCBANK", "fiscalYear": "FY24", "relevantPages": [23, 211, 330], "tags": ["hard-negative"], "note": "p.13 gives 1.90%, but that is a subsidiary."},
+    {"id": "H4", "question": "How many branches does HDFC Bank have in total?", "company": "HDFCBANK", "fiscalYear": "FY24", "relevantPages": [8], "tags": []},
+    {"id": "H5", "question": "What did the merger of HDFC Ltd into HDFC Bank change for the bank?", "company": "HDFCBANK", "fiscalYear": "FY24", "relevantPages": [3, 5, 6], "tags": []},
+    {"id": "H6", "question": "How much profit after tax did HDFC Bank earn in FY24?", "company": "HDFCBANK", "fiscalYear": "FY24", "relevantPages": [9, 211], "tags": []},
+    {"id": "H7", "question": "What was HDFC Bank's core net interest margin?", "company": "HDFCBANK", "fiscalYear": "FY24", "relevantPages": [23, 27], "tags": []},
+    {"id": "H8", "question": "What did HDFC Bank say about slippages in FY24?", "company": "HDFCBANK", "fiscalYear": "FY24", "relevantPages": [328], "tags": ["vocabulary-gap", "judgement-label"], "note": "The report says 'additions during the year' to NPAs (p.328 table), not 'slippages'. The label is a judgement call."}
+  ]
+}
