@@ -40,3 +40,9 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - What does BM25 find that embeddings miss, and the reverse?
 - Why rerank only the top 20 instead of everything?
 - What is the cost of query rewriting, and when is it not worth it?
+
+## Phase 8 questions (you answer)
+- What makes a good boundary between two specialists?
+- Why does a specialist return `NEEDS` instead of calling another agent itself?
+- What should a specialist return to its caller: its full conversation, or a summary? Why?
+- Phase 5 asked how to limit which server tools an agent can see. How does `SpecialistAgent` do it, and why is that better than telling the model in the prompt which tools to avoid?

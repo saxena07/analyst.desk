@@ -46,16 +46,29 @@ public class ManualAgentLoop {
 
     // LESSON: this is the whole agent. Everything else is decoration.
     public LoopResult run(String question, int maxSteps) {
-        log.info("Loop start: maxSteps={}, question=\"{}\"", maxSteps, question);
-        LoopTrace trace = new LoopTrace();
-        List<Message> messages = new ArrayList<>(List.of(
-                new SystemMessage(systemPrompt), new UserMessage(question)));
-
         // LESSON: ask the source what tools exist, once per run. If the tools are remote this is a network call.
         long d0 = System.nanoTime();
         List<ToolCallback> tools = toolSource.tools();
-        trace.recordDiscovery(tools, millisSince(d0));
-        log.info("Tools available: {} ({} ms)", tools.stream().map(t -> t.getToolDefinition().name()).toList(), millisSince(d0));
+        return loop(systemPrompt, tools, millisSince(d0), question, maxSteps, 0);
+    }
+
+    /**
+     * The same loop for a specialist: its own system prompt, only the tools it was given, and a token budget
+     * (0 = no budget). The caller decides which tools; the loop cannot reach any others.
+     */
+    public LoopResult run(String prompt, List<ToolCallback> tools, String question, int maxSteps, int maxTokens) {
+        return loop(prompt, tools, 0, question, maxSteps, maxTokens);
+    }
+
+    private LoopResult loop(String prompt, List<ToolCallback> tools, long discoveryMillis, String question,
+                            int maxSteps, int maxTokens) {
+        log.info("Loop start: maxSteps={}, maxTokens={}, question=\"{}\"", maxSteps, maxTokens, question);
+        LoopTrace trace = new LoopTrace();
+        List<Message> messages = new ArrayList<>(List.of(
+                new SystemMessage(prompt), new UserMessage(question)));
+
+        trace.recordDiscovery(tools, discoveryMillis);
+        log.info("Tools available: {} ({} ms)", tools.stream().map(t -> t.getToolDefinition().name()).toList(), discoveryMillis);
 
         // LESSON: the tools are described to the model, but automatic execution is OFF.
         // Without this line the framework would run the loop for us and hide it.
@@ -64,11 +77,13 @@ public class ManualAgentLoop {
                 .internalToolExecutionEnabled(false)
                 .build();
 
+        int tokens = 0;
         for (int step = 1; step <= maxSteps; step++) {
             long t0 = System.nanoTime();
             ChatResponse response = chatModel.call(new Prompt(messages, options));
             AssistantMessage reply = response.getResult().getOutput();
             messages.add(reply);
+            tokens += tokensOf(response);
             trace.recordModelTurn(step, reply, millisSince(t0));
             log.info("Step {}/{}: model replied in {} ms ({})", step, maxSteps, millisSince(t0),
                     reply.hasToolCalls() ? reply.getToolCalls().size() + " tool call(s)" : "final answer");
@@ -76,7 +91,14 @@ public class ManualAgentLoop {
             // LESSON: "no tool calls" is the signal that the model is finished.
             if (!reply.hasToolCalls()) {
                 log.info("Loop answered after {} step(s)", step);
-                return LoopResult.answered(reply.getText(), step, trace);
+                return LoopResult.answered(reply.getText(), step, tokens, trace);
+            }
+
+            // LESSON: a token budget is a second cap, next to the step cap. Steps do not tell you the cost:
+            // every turn re-sends the whole conversation, so a few long tool results can cost more than many short ones.
+            if (maxTokens > 0 && tokens > maxTokens) {
+                log.warn("Loop stopped at the token budget ({} > {})", tokens, maxTokens);
+                return LoopResult.stoppedAtTokenBudget(step, tokens, maxTokens, trace);
             }
 
             // LESSON: the model only ASKS. Our code decides whether and how to run each tool,
@@ -93,7 +115,14 @@ public class ManualAgentLoop {
         }
         // LESSON: without a cap, a confused model can loop forever and spend money.
         log.warn("Loop stopped at the step limit ({}) without a final answer", maxSteps);
-        return LoopResult.stoppedAtLimit(maxSteps, trace);
+        return LoopResult.stoppedAtLimit(maxSteps, tokens, trace);
+    }
+
+    private static int tokensOf(ChatResponse response) {
+        var metadata = response.getMetadata();
+        var usage = metadata == null ? null : metadata.getUsage();
+        Integer total = usage == null ? null : usage.getTotalTokens();
+        return total == null ? 0 : total;
     }
 
     private static long millisSince(long startNanos) {

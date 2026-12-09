@@ -1,0 +1,9 @@
+name: transcript-analyst
+description: Tone shifts, guidance changes and red-flag language in earnings calls. No transcripts are ingested yet, so it returns NEEDS.
+prompt: llm/prompts/transcript-analyst.v1.st
+# searchTranscripts does not exist yet (no transcripts have been ingested). Until it is published on /mcp,
+# SpecialistAgent returns NEEDS without calling the model.
+allowedTools:
+  - searchTranscripts
+maxSteps: 5
+maxTokens: 40000

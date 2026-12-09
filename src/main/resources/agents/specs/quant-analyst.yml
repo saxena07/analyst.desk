@@ -1,0 +1,10 @@
+name: quant-analyst
+description: Every number, trend and ratio, from the financial tools. Cannot search filing text.
+prompt: llm/prompts/quant-analyst.v1.st
+# LESSON: the Quant Analyst can look up and compute but cannot read filings; it has no way to "explain" a number.
+allowedTools:
+  - getFinancials
+  - compareMetric
+  - computeCagr
+maxSteps: 6
+maxTokens: 20000

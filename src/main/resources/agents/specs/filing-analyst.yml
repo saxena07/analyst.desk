@@ -1,0 +1,8 @@
+name: filing-analyst
+description: Answers from annual-report text, with page-level citations. Cannot look up or compute numbers.
+prompt: llm/prompts/filing-analyst.v1.st
+# LESSON: least privilege. The Filing Analyst can search filings and nothing else: no financial lookup, no calculator.
+allowedTools:
+  - searchFilings
+maxSteps: 5
+maxTokens: 60000
