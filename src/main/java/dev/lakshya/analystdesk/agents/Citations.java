@@ -1,6 +1,8 @@
 package dev.lakshya.analystdesk.agents;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Decides whether a citation is real. A citation is evidence only if a tool this run actually called produced it.
@@ -11,6 +13,20 @@ import java.util.List;
 final class Citations {
 
     private Citations() {
+    }
+
+    /** For a tool reference, what that tool returned in this run. Chunk ids are looked up in the store instead. */
+    static Optional<String> toolOutput(String citation, List<LoopTrace.Entry> trace) {
+        int paren = citation == null ? -1 : citation.indexOf('(');
+        if (paren <= 0) {
+            return Optional.empty();
+        }
+        String tool = citation.substring(0, paren).replace("[", "").strip();
+        String out = trace.stream()
+                .filter(e -> e.kind() == LoopTrace.Kind.TOOL_CALL && e.detail().startsWith(tool + "(") && e.detail().contains(" -> "))
+                .map(e -> e.detail().substring(e.detail().indexOf(" -> ") + 4).replace("\\\"", "\""))
+                .collect(Collectors.joining("\n"));
+        return out.isEmpty() ? Optional.empty() : Optional.of(out);
     }
 
     static boolean valid(String citation, List<LoopTrace.Entry> trace) {

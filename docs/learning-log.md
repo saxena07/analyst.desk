@@ -57,3 +57,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - Why snapshot the board before dispatch instead of passing the live object?
 - When is "wait for all" wrong, and what would you use instead?
 - Where else in the project do you need a concurrency limit, and why?
+
+## Phase 11 questions (you answer)
+- Why should the critic see the evidence but not the producer's reasoning?
+- What makes a critique actionable?
+- Why is a bear-case agent different from a fact-checker?

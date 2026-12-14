@@ -74,6 +74,9 @@ analyst:
     # How many specialists may run at once, across all runs. Gemini's rate limit is the reason to keep it low.
     max-concurrency: 3
     step-timeout: 90s
+  critique:
+    # 2 = check, let the specialists revise once, check again.
+    max-rounds: 2
   budget:
     # A run stops, and says so, when any one of these is reached. Tokens count the specialists' loops only.
     max-steps: 12

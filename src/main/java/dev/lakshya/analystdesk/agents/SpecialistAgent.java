@@ -16,7 +16,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.tool.ToolCallback;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -191,7 +193,10 @@ public class SpecialistAgent implements Agent {
                 warnings.add("Dropped a claim with no valid citation: " + c.text());
                 continue;
             }
-            kept.add(new Claim(c.text(), valid, c.confidence(), verified(c.fact(), c.text())));
+            // LESSON: keep what the tool returned, not just its name, so a critic can check the claim against it.
+            Map<String, String> evidence = new LinkedHashMap<>();
+            valid.forEach(id -> Citations.toolOutput(id, trace).ifPresent(out -> evidence.put(id, out)));
+            kept.add(new Claim(c.text(), valid, c.confidence(), verified(c.fact(), c.text()), evidence));
         }
         if (!warnings.isEmpty()) {
             log.warn("{}: {}", name(), warnings);

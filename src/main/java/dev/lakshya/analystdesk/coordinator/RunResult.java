@@ -1,11 +1,13 @@
 package dev.lakshya.analystdesk.coordinator;
 
+import dev.lakshya.analystdesk.api.ResearchNote;
 import dev.lakshya.analystdesk.coordinator.Blackboard.ClaimEntry;
 import dev.lakshya.analystdesk.coordinator.Blackboard.OpenNeed;
 import dev.lakshya.analystdesk.coordinator.Blackboard.StepState;
 import dev.lakshya.analystdesk.coordinator.ConflictDetector.Conflict;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * What the Director returns. COMPLETE: no step was left to run (some may have failed or be unresolved: read `steps`
@@ -13,7 +15,8 @@ import java.util.List;
  */
 public record RunResult(String runId, Status status, String question, String reason, List<ClaimEntry> claims,
                         List<OpenNeed> openNeeds, List<Conflict> conflicts, List<StepState> steps, List<String> unfinished,
-                        List<TraceEntry> trace, int stepsRun, int tokensUsed, long millis) {
+                        List<TraceEntry> trace, int stepsRun, int tokensUsed, long millis, Map<String, Verdict> verdicts,
+                        List<ClaimEntry> bearClaims, ResearchNote note) {
 
     public enum Status { COMPLETE, PARTIAL, FAILED }
 
@@ -24,6 +27,7 @@ public record RunResult(String runId, Status status, String question, String rea
 
     static RunResult failed(String runId, String question, String reason, long millis) {
         return new RunResult(runId, Status.FAILED, question, reason, List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), 0, 0, millis);
+                List.of(), List.of(), 0, 0, millis,
+                Map.of(), List.of(), null);
     }
 }

@@ -1,8 +1,10 @@
 package dev.lakshya.analystdesk.agents;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.List;
+import java.util.Map;
 
 // LESSON: a typed result, not free text. The coordinator (Phase 9) will read this, and code can branch on
 // `status` where it could not branch on a paragraph.
@@ -24,10 +26,19 @@ public record AgentResult(
 
     /** One statement and the evidence it rests on. A claim without a valid citation never leaves the agent. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Claim(String text, List<String> citations, Confidence confidence, Fact fact) {
+    public record Claim(String text, List<String> citations, Confidence confidence, Fact fact,
+                        @JsonIgnore Map<String, String> evidence) {
+
+        public Claim {
+            evidence = evidence == null ? Map.of() : Map.copyOf(evidence);
+        }
+
+        public Claim(String text, List<String> citations, Confidence confidence, Fact fact) {
+            this(text, citations, confidence, fact, null);
+        }
 
         public Claim(String text, List<String> citations, Confidence confidence) {
-            this(text, citations, confidence, null);
+            this(text, citations, confidence, null, null);
         }
     }
 

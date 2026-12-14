@@ -2,6 +2,7 @@ package dev.lakshya.analystdesk.coordinator;
 
 import dev.lakshya.analystdesk.agents.AgentCatalog;
 import dev.lakshya.analystdesk.agents.AgentResult;
+import dev.lakshya.analystdesk.api.ResearchNote;
 import dev.lakshya.analystdesk.agents.Task;
 import dev.lakshya.analystdesk.coordinator.RunResult.TraceEntry;
 import org.slf4j.Logger;
@@ -29,9 +30,10 @@ public class ResearchDirector {
     private final Clock clock;
     private final Dispatcher dispatcher;
     private final ConflictDetector conflicts;
+    private final CritiqueLoop critique;
 
     public ResearchDirector(AgentCatalog agents, Planner planner, Router router, BudgetGuard budget, RunStore store, Clock clock,
-                            Dispatcher dispatcher, ConflictDetector conflicts) {
+                            Dispatcher dispatcher, ConflictDetector conflicts, CritiqueLoop critique) {
         this.agents = agents;
         this.planner = planner;
         this.router = router;
@@ -40,6 +42,7 @@ public class ResearchDirector {
         this.clock = clock;
         this.dispatcher = dispatcher;
         this.conflicts = conflicts;
+        this.critique = critique;
     }
 
     // LESSON: the coordinator loop. The Director decides; specialists only do.
@@ -98,6 +101,8 @@ public class ResearchDirector {
             runBatch(board, ready.subList(0, Math.min(ready.size(), budget.remainingSteps(board))), trace);
         }
 
+        // LESSON: producing and judging are separate stages. Nothing reaches the note without passing the critic.
+        ResearchNote note = critique.review(board, trace);
         board.finish(partialReason == null ? Blackboard.Status.COMPLETE : Blackboard.Status.PARTIAL);
         save(board);
         board.conflicts().forEach(c -> log.warn("Conflict: {} {} {} has different values: {}", c.company(), c.metric(),
@@ -108,7 +113,8 @@ public class ResearchDirector {
         return new RunResult(runId, partialReason == null ? RunResult.Status.COMPLETE : RunResult.Status.PARTIAL, question,
                 partialReason, board.claims(), board.openNeeds(), board.conflicts(), board.steps(),
                 board.unfinished().stream().map(s -> s.step().id()).toList(), trace,
-                board.stepsRun(), board.tokensUsed(), clock.millis() - t0);
+                board.stepsRun(), board.tokensUsed(), clock.millis() - t0,
+                board.verdicts(), board.bearClaims(), note);
     }
 
     // LESSON: fan out the ready steps, fan in on the one thread that owns the board. Each specialist's input is

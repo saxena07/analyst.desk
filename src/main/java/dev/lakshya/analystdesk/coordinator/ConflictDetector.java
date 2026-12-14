@@ -14,7 +14,7 @@ import java.util.Map;
 @Component
 public class ConflictDetector {
 
-    public record Side(String stepId, String agent, double value, List<String> citations) {
+    public record Side(String claimId, String stepId, String agent, double value, List<String> citations) {
     }
 
     public record Conflict(String company, String metric, String period, String unit, List<Side> sides) {
@@ -33,7 +33,7 @@ public class ConflictDetector {
             }
             Key key = new Key(norm(f.company()), norm(f.metric()), norm(f.period()), norm(f.unit()));
             byKey.computeIfAbsent(key, k -> new ArrayList<>())
-                    .add(new Side(c.stepId(), c.agent(), f.value(), c.claim().citations()));
+                    .add(new Side(c.id(), c.stepId(), c.agent(), f.value(), c.claim().citations()));
         }
         List<Conflict> out = new ArrayList<>();
         byKey.forEach((k, sides) -> {

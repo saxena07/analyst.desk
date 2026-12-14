@@ -26,14 +26,15 @@ public class Blackboard {
     public record StepState(PlanStep step, StepStatus status, String detail, String handedOffTo) {
     }
 
-    public record ClaimEntry(String stepId, String agent, Claim claim) {
+    public record ClaimEntry(String id, String stepId, String agent, Claim claim) {
     }
 
     public record OpenNeed(String stepId, String agent, String need, String reason) {
     }
 
     public record Snapshot(String runId, String question, Status status, List<StepState> steps, List<ClaimEntry> claims,
-                           List<OpenNeed> openNeeds, List<Conflict> conflicts, int stepsRun, int tokensUsed) {
+                           List<OpenNeed> openNeeds, List<Conflict> conflicts, List<ClaimEntry> bearClaims, Map<String, Verdict> verdicts,
+                           int stepsRun, int tokensUsed) {
     }
 
     private final String runId;
@@ -43,6 +44,8 @@ public class Blackboard {
     private final List<ClaimEntry> claims = new ArrayList<>();
     private final List<OpenNeed> openNeeds = new ArrayList<>();
     private final List<Conflict> conflicts = new ArrayList<>();
+    private final List<ClaimEntry> bearClaims = new ArrayList<>();
+    private final Map<String, Verdict> verdicts = new LinkedHashMap<>();
     private final Map<String, Integer> handoffs = new HashMap<>();
     private Status status = Status.RUNNING;
     private int stepsRun;
@@ -104,6 +107,27 @@ public class Blackboard {
 
     public List<Conflict> conflicts() {
         return List.copyOf(conflicts);
+    }
+
+    public List<ClaimEntry> bearClaims() {
+        return List.copyOf(bearClaims);
+    }
+
+    public Map<String, Verdict> verdicts() {
+        return new LinkedHashMap<>(verdicts);
+    }
+
+    /** Claims, including counter-claims, that nobody has judged yet. */
+    public List<ClaimEntry> pendingClaims() {
+        List<ClaimEntry> all = new ArrayList<>(claims);
+        all.addAll(bearClaims);
+        all.removeIf(c -> verdicts.containsKey(c.id()));
+        return all;
+    }
+
+    public boolean isAccepted(String claimId) {
+        Verdict v = verdicts.get(claimId);
+        return v != null && v.outcome() == Verdict.Outcome.ACCEPTED;
     }
 
     public int handoffsFor(String key) {
@@ -169,7 +193,7 @@ public class Blackboard {
     }
 
     public Snapshot snapshot() {
-        return new Snapshot(runId, question, status, steps(), claims(), openNeeds(), conflicts(), stepsRun, tokensUsed);
+        return new Snapshot(runId, question, status, steps(), claims(), openNeeds(), conflicts(), bearClaims(), verdicts(), stepsRun, tokensUsed);
     }
 
     // ---- writes: the Director only (package-private) ----
@@ -180,13 +204,13 @@ public class Blackboard {
     }
 
     void recordClaims(String id, String agent, List<Claim> newClaims) {
-        newClaims.forEach(c -> claims.add(new ClaimEntry(id, agent, c)));
+        newClaims.forEach(c -> claims.add(new ClaimEntry("c" + (claims.size() + 1), id, agent, c)));
         replace(id, StepStatus.DONE, newClaims.size() + " claim(s)", null);
     }
 
     /** Claims found by a step that still needs something. The step's status is decided by what happens to the need. */
     void addClaims(String id, String agent, List<Claim> found) {
-        found.forEach(c -> claims.add(new ClaimEntry(id, agent, c)));
+        found.forEach(c -> claims.add(new ClaimEntry("c" + (claims.size() + 1), id, agent, c)));
     }
 
     /** Some of it was found and nobody can supply the rest: later steps may still use what there is. */
@@ -224,6 +248,19 @@ public class Blackboard {
     void recordConflicts(List<Conflict> found) {
         conflicts.clear();
         conflicts.addAll(found);
+    }
+
+    void addVerdicts(List<Verdict> found) {
+        found.forEach(v -> verdicts.put(v.claimId(), v));
+    }
+
+    void addBearClaims(List<Claim> found) {
+        found.forEach(c -> bearClaims.add(new ClaimEntry("b" + (bearClaims.size() + 1), "bear", "bear-case-agent", c)));
+    }
+
+    /** A revision is an extra step, not part of the plan. */
+    void addStep(PlanStep step, String why) {
+        steps.put(step.id(), new StepState(step, StepStatus.PENDING, why, null));
     }
 
     void finish(Status finalStatus) {
