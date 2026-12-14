@@ -8,6 +8,7 @@ import dev.lakshya.analystdesk.agents.AgentResult.Status;
 import dev.lakshya.analystdesk.agents.AgentResult.Usage;
 import dev.lakshya.analystdesk.llm.StructuredCaller;
 import dev.lakshya.analystdesk.llm.StructuredOutputFailed;
+import dev.lakshya.analystdesk.safety.UntrustedContent;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -229,7 +230,9 @@ public class SpecialistAgent implements Agent {
         StringBuilder sb = new StringBuilder("Task: ").append(task.instruction());
         if (!task.inputs().isEmpty()) {
             sb.append("\n\nInputs:");
-            task.inputs().forEach((k, v) -> sb.append("\n- ").append(k).append(": ").append(v));
+            // Only our own procedure files are instructions; everything else handed over is labelled as data.
+            task.inputs().forEach((k, v) -> sb.append("\n- ").append(k).append(": ")
+                    .append(k.equals("procedure") ? v : UntrustedContent.wrap(k, v)));
         }
         return sb.toString();
     }

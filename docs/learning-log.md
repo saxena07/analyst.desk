@@ -72,3 +72,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - What must survive compaction, and what can be lost safely?
 - How is long-term memory different from RAG over documents?
 - Why load procedures on demand instead of putting them all in the system prompt?
+
+## Phase 14 questions (you answer)
+- Why can't prompt instructions alone stop indirect injection?
+- Which of your defenses would still hold if the model were fully fooled?
+- What should the audit log contain to explain one bad action after the fact?

@@ -258,8 +258,8 @@ class SpecialistAgentTest {
                 .filter(m -> m instanceof org.springframework.ai.chat.messages.ToolResponseMessage)
                 .map(m -> ((org.springframework.ai.chat.messages.ToolResponseMessage) m).getResponses().get(0).responseData())
                 .toList();
-        assertThat(sent.get(0)).startsWith("[cleared");
-        assertThat(sent.get(1)).isEqualTo(big); // the newest result stays
+        assertThat(sent.get(0)).startsWith("{").contains("[cleared").doesNotContain("yyyy"); // still JSON
+        assertThat(sent.get(1)).contains(big); // the newest result stays
     }
 
     @Test

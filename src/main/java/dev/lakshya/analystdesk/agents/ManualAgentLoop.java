@@ -1,6 +1,12 @@
 package dev.lakshya.analystdesk.agents;
 
 import dev.lakshya.analystdesk.memory.TokenCounter;
+import dev.lakshya.analystdesk.safety.AuditLog;
+import dev.lakshya.analystdesk.safety.Redactor;
+import dev.lakshya.analystdesk.safety.ToolCallPolicy;
+import dev.lakshya.analystdesk.safety.UntrustedContent;
+import dev.lakshya.analystdesk.tools.ToolResult;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -38,6 +44,15 @@ public class ManualAgentLoop {
     @Value("${analyst.context.max-call-tokens:12000}")
     private int maxCallTokens = 12000;
 
+    private ToolCallPolicy policy = new ToolCallPolicy();
+    private AuditLog audit = AuditLog.NONE;
+
+    @Autowired
+    void setSafety(ToolCallPolicy policy, AuditLog audit) {
+        this.policy = policy;
+        this.audit = audit;
+    }
+
     public ManualAgentLoop(ChatModel chatModel, ToolSource toolSource,
                            @Value("classpath:llm/prompts/agent-loop.v3.st") Resource systemPrompt) {
         this.chatModel = chatModel;
@@ -67,10 +82,12 @@ public class ManualAgentLoop {
 
     private LoopResult loop(String prompt, List<ToolCallback> tools, long discoveryMillis, String question,
                             int maxSteps, int maxTokens) {
-        log.info("Loop start: maxSteps={}, maxTokens={}, question=\"{}\"", maxSteps, maxTokens, question);
+        log.info("Loop start: maxSteps={}, maxTokens={}, question=\"{}\"", maxSteps, maxTokens, Redactor.redact(question));
         LoopTrace trace = new LoopTrace();
         List<Message> messages = new ArrayList<>(List.of(
-                new SystemMessage(prompt), new UserMessage(question)));
+                new SystemMessage(prompt + UntrustedContent.RULE), new UserMessage(question)));
+        List<String> allowed = tools.stream().map(t -> t.getToolDefinition().name()).toList();
+        audit.record("prompt", "agent-loop", question);
 
         trace.recordDiscovery(tools, discoveryMillis);
         log.info("Tools available: {} ({} ms)", tools.stream().map(t -> t.getToolDefinition().name()).toList(), discoveryMillis);
@@ -113,10 +130,23 @@ public class ManualAgentLoop {
             List<ToolResponse> responses = new ArrayList<>();
             for (ToolCall call : reply.getToolCalls()) {
                 long t1 = System.nanoTime();
-                String result = ToolSource.execute(tools, call);
+                // LESSON: the check runs in our code, before the tool runs, whatever the model was persuaded to ask for.
+                String result;
+                if (policy.isAllowed(allowed, call.name())) {
+                    audit.record("tool_call", "agent-loop", call.name() + " " + call.arguments());
+                    result = ToolSource.execute(tools, call);
+                    audit.record("tool_result", call.name(), result);
+                } else {
+                    log.warn("Denied tool call {}", call.name());
+                    audit.record("denied", "agent-loop", call.name() + " " + call.arguments());
+                    result = ToolResult.error("NOT_ALLOWED", call.name() + " is not available to this agent",
+                            "Use only the tools you were given: " + allowed).json();
+                }
                 trace.recordToolCall(step, call, result, millisSince(t1));
-                log.info("Step {}: tool {}({}) -> {}", step, call.name(), call.arguments(), result);
-                responses.add(new ToolResponse(call.id(), call.name(), result));
+                log.info("Step {}: tool {}({}) -> {} chars", step, call.name(), Redactor.redact(call.arguments()), result.length());
+                log.debug("Tool result: {}", Redactor.redact(result));
+                // The trace keeps the raw result (citations are checked against it); the model gets it labelled as data.
+                responses.add(new ToolResponse(call.id(), call.name(), UntrustedContent.wrapAsJson(call.name(), result)));
             }
             messages.add(ToolResponseMessage.builder().responses(responses).build());
         }
@@ -139,7 +169,8 @@ public class ManualAgentLoop {
         for (int i = 0; i < newest && size > maxCallTokens; i++) {
             if (messages.get(i) instanceof ToolResponseMessage old) {
                 messages.set(i, ToolResponseMessage.builder().responses(old.getResponses().stream()
-                        .map(r -> new ToolResponse(r.id(), r.name(), "[cleared to save space; call the tool again if needed]"))
+                        .map(r -> new ToolResponse(r.id(), r.name(),
+                                UntrustedContent.json("[cleared to save space; call the tool again if needed]")))
                         .toList()).build());
                 size = estimate(messages);
             }

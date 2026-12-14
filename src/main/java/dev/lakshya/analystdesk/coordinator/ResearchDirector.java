@@ -12,6 +12,12 @@ import dev.lakshya.analystdesk.hitl.RunRepository;
 import dev.lakshya.analystdesk.hitl.RunState;
 import dev.lakshya.analystdesk.llm.StructuredOutputFailed;
 import dev.lakshya.analystdesk.memory.ContextBuilder;
+import dev.lakshya.analystdesk.safety.AdviceRefused;
+import dev.lakshya.analystdesk.safety.AuditLog;
+import dev.lakshya.analystdesk.safety.InputGuard;
+import dev.lakshya.analystdesk.safety.OutputGuard;
+import dev.lakshya.analystdesk.safety.Redactor;
+import org.springframework.beans.factory.annotation.Autowired;
 import dev.lakshya.analystdesk.tools.NotebookTools;
 import dev.lakshya.analystdesk.tools.ToolResult;
 import org.slf4j.Logger;
@@ -49,6 +55,18 @@ public class ResearchDirector {
     private final ContextBuilder contexts;
     private final Set<String> active = ConcurrentHashMap.newKeySet();
 
+    // Defaults mean the guards are on even where nothing wires them; Spring replaces the audit log with Postgres.
+    private InputGuard inputGuard = new InputGuard();
+    private OutputGuard outputGuard = new OutputGuard();
+    private AuditLog audit = AuditLog.NONE;
+
+    @Autowired
+    void setSafety(InputGuard inputGuard, OutputGuard outputGuard, AuditLog audit) {
+        this.inputGuard = inputGuard;
+        this.outputGuard = outputGuard;
+        this.audit = audit;
+    }
+
     public ResearchDirector(AgentCatalog agents, Planner planner, Router router, BudgetGuard budget, RunStore store, Clock clock,
                             Dispatcher dispatcher, ConflictDetector conflicts, CritiqueLoop critique,
                             RunRepository runs, EscalationPolicy policy, NotebookTools notebook, ContextBuilder contexts) {
@@ -71,7 +89,12 @@ public class ResearchDirector {
     public Run start(String question, boolean autonomous) {
         String runId = UUID.randomUUID().toString();
         try (MDC.MDCCloseable ignored = logContext(runId)) {
-            log.info("Run started (runId={}): {}", runId, question);
+            log.info("Run started (runId={}): {}", runId, Redactor.redact(question));
+            audit.record("request", "user", question);
+            if (inputGuard.asksForAdvice(question)) {
+                audit.record("refusal", "input-guard", question);
+                throw new AdviceRefused();
+            }
             long t0 = clock.millis();
             Plan plan = planner.plan(question);
             Blackboard board = Blackboard.start(runId, question, plan, t0);
@@ -95,6 +118,8 @@ public class ResearchDirector {
         try {
             Run run = start(question, true);
             return result(advance(run.runId()), clock.millis() - t0);
+        } catch (AdviceRefused e) {
+            return RunResult.failed(UUID.randomUUID().toString(), question, "REFUSED: " + e.getMessage(), clock.millis() - t0);
         } catch (PlanInvalid | StructuredOutputFailed e) {
             log.warn("Planning failed: {}", e.toString());
             return RunResult.failed(UUID.randomUUID().toString(), question, "PLAN_FAILED: " + rootMessage(e), clock.millis() - t0);
@@ -159,6 +184,14 @@ public class ResearchDirector {
             }).orElse(reviewed);
         }
         ResearchNote note = critique.write(board, trace);
+        List<String> violations = note == null ? List.of() : outputGuard.violations(note);
+        if (!violations.isEmpty()) {
+            log.warn("Note blocked by the output guard: {}", violations);
+            audit.record("output_blocked", "output-guard", String.join(" | ", violations));
+            trace.add(new TraceEntry("-", "output-guard", "-", "BLOCKED", String.join(" | ", violations),
+                    clock.millis() - board.startedAtMillis(), 0, 0));
+            note = null;
+        }
         board.finish(run.reason() == null ? Blackboard.Status.COMPLETE : Blackboard.Status.PARTIAL);
         save(board);
         board.conflicts().forEach(c -> log.warn("Conflict: {} {} {} has different values: {}", c.company(), c.metric(),
@@ -174,12 +207,14 @@ public class ResearchDirector {
         Run run = require(runId);
         if (run.state() == RunState.AWAITING_PLAN_APPROVAL) {
             claim(runId, RunState.AWAITING_PLAN_APPROVAL, RunState.RUNNING);
+            audit.record("approval", "user", "plan of run " + runId);
             runs.save(run.with(RunState.RUNNING, null));
             return advance(runId);
         }
         if (run.state() == RunState.AWAITING_ACTION_APPROVAL) {
             claim(runId, RunState.AWAITING_ACTION_APPROVAL, RunState.DONE);
             // LESSON: the write happens here and nowhere else, after a person said yes.
+            audit.record("approval", "user", "save the note of run " + runId);
             ToolResult saved = notebook.saveNote("run-" + runId, run.question(), text(run.note()));
             Run done = run.with(RunState.DONE, null);
             runs.save(done);
@@ -200,6 +235,7 @@ public class ResearchDirector {
             default -> throw new WrongState(runId, run.state(), "reject");
         };
         claim(runId, run.state(), to);
+        audit.record("rejection", "user", "run " + runId + " while " + run.state());
         Run next = run.with(to, null);
         runs.save(next);
         return next;
@@ -217,6 +253,7 @@ public class ResearchDirector {
             throw new IllegalArgumentException("No such claim: " + unknown);
         }
         claim(runId, RunState.ESCALATED, RunState.RUNNING);
+        audit.record("approval", "user", "run " + runId + " accept claims " + acceptClaims);
         board.addVerdicts(acceptClaims.stream()
                 .map(id -> new Verdict(id, Verdict.Outcome.ACCEPTED, "Accepted by a person.")).toList());
         List<TraceEntry> trace = new ArrayList<>(run.trace());

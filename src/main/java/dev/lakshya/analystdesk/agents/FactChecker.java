@@ -6,6 +6,7 @@ import dev.lakshya.analystdesk.coordinator.Verdict;
 import dev.lakshya.analystdesk.coordinator.Verdict.Outcome;
 import dev.lakshya.analystdesk.llm.StructuredCaller;
 import dev.lakshya.analystdesk.rag.ChunkStore;
+import dev.lakshya.analystdesk.safety.UntrustedContent;
 import dev.lakshya.analystdesk.rag.CitedChunk;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -113,7 +114,7 @@ public class FactChecker {
             String text = claim.evidence().containsKey(citation) ? claim.evidence().get(citation)
                     : chunkText(citation.replace("[", "").replace("]", "").strip());
             if (text != null) {
-                sb.append('[').append(citation).append("] ").append(text).append('\n');
+                sb.append('[').append(citation).append("] ").append(UntrustedContent.wrap(citation, text)).append('\n');
             }
         }
         return sb.toString();
