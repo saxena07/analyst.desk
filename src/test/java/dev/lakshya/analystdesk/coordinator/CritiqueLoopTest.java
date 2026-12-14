@@ -84,7 +84,8 @@ class CritiqueLoopTest {
         CritiqueLoop critique = new CritiqueLoop(catalog, dispatcher, budget, new ConflictDetector(), new FakeChecker(model),
                 new FakeBear(), new Writer(model, 1), clock, rounds);
         return new ResearchDirector(catalog, new CoordinatorTest.FakePlanner(plan), new Router(catalog, 2), budget,
-                new CoordinatorTest.FakeStore(), clock, dispatcher, new ConflictDetector(), critique).run("q");
+                new CoordinatorTest.FakeStore(), clock, dispatcher, new ConflictDetector(), critique,
+                new MemoryRuns(), MemoryRuns.policy(), null).run("q");
     }
 
     static Plan one() {

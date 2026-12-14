@@ -62,3 +62,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - Why should the critic see the evidence but not the producer's reasoning?
 - What makes a critique actionable?
 - Why is a bear-case agent different from a fact-checker?
+
+## Phase 12 questions (you answer)
+- Which decisions should never be delegated to the model, and why?
+- What must be in a `HumanRequest` for a person to decide quickly?
+- How is this state machine similar to what a workflow engine like Temporal gives you?

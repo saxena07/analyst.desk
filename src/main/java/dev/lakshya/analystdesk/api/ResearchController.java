@@ -1,7 +1,7 @@
 package dev.lakshya.analystdesk.api;
 
 import dev.lakshya.analystdesk.coordinator.ResearchDirector;
-import dev.lakshya.analystdesk.coordinator.RunResult;
+import dev.lakshya.analystdesk.hitl.Run;
 import dev.lakshya.analystdesk.coordinator.RunStore;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -27,10 +27,11 @@ public class ResearchController {
         this.store = store;
     }
 
-    /** Runs the whole plan and returns the claims and the trace. Takes as long as the specialists take. */
+    /** Plans only. The run waits in AWAITING_PLAN_APPROVAL until POST /runs/{id}/approve. */
     @PostMapping("/research")
-    public RunResult research(@Valid @RequestBody ResearchRequest request) {
-        return director.run(request.question());
+    public RunView research(@Valid @RequestBody ResearchRequest request) {
+        Run run = director.start(request.question(), false);
+        return RunView.of(run, null);
     }
 
     /** The blackboard as it was last saved, so a run can be inspected after the fact. */

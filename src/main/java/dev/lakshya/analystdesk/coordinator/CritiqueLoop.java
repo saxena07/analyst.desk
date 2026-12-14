@@ -51,10 +51,10 @@ public class CritiqueLoop {
         this.maxRounds = maxRounds;
     }
 
-    /** Returns the note built from accepted claims, or null if none survived. */
-    public ResearchNote review(Blackboard board, List<TraceEntry> trace) {
+    /** Judges everything on the board. Writing comes separately, so a person can step in between. */
+    public void review(Blackboard board, List<TraceEntry> trace) {
         if (board.claims().isEmpty()) {
-            return null;
+            return;
         }
         // LESSON: the loop has a hard stop. A claim that cannot be fixed must not be retried for ever.
         for (int round = 1; round <= maxRounds; round++) {
@@ -67,8 +67,21 @@ public class CritiqueLoop {
             }
         }
         challenge(board, trace);
-        List<String> disputed = resolveConflicts(board, trace);
+        resolveConflicts(board, trace);
+    }
 
+    /** Returns the note built from accepted claims, or null if none survived. */
+    public ResearchNote write(Blackboard board, List<TraceEntry> trace) {
+        if (board.claims().isEmpty()) {
+            return null;
+        }
+        List<String> disputed = conflicts.find(board.claims()).stream()
+                .filter(c -> c.sides().stream().anyMatch(s -> board.verdicts().containsKey(s.claimId())
+                        && board.verdicts().get(s.claimId()).outcome() == Verdict.Outcome.UNRESOLVED
+                        && !board.isAccepted(s.claimId())))
+                .map(c -> c.company() + " " + c.metric() + " " + c.period() + " reported as "
+                        + c.sides().stream().map(ConflictDetector.Side::value).distinct().toList())
+                .toList();
         Map<String, Claim> accepted = new LinkedHashMap<>();
         board.claims().stream().filter(c -> board.isAccepted(c.id())).forEach(c -> accepted.put(c.id(), c.claim()));
         if (accepted.isEmpty()) {
@@ -119,6 +132,7 @@ public class CritiqueLoop {
             return false;
         }
         List<Dispatcher.Job> jobs = new ArrayList<>();
+        Map<String, String> revised = new LinkedHashMap<>(); // revision step -> the step it corrects
         for (Map.Entry<String, List<String>> entry : feedback.entrySet()) {
             if (jobs.size() >= budget.remainingSteps(board)) {
                 break;
@@ -129,15 +143,19 @@ public class CritiqueLoop {
             PlanStep fix = new PlanStep("s" + (board.steps().size() + 1), original.agent(), instruction, List.of());
             board.addStep(fix, "revision of " + original.id());
             board.markRunning(fix.id());
+            revised.put(fix.id(), original.id());
             jobs.add(new Dispatcher.Job(fix, agents.find(fix.agent()).orElse(null), new Task(fix.id(), instruction, Map.of())));
         }
         for (MergeResult merged : dispatcher.dispatch(jobs)) {
+            String originalId = revised.get(merged.step().id());
             AgentResult result = merged.result();
             PlanStep step = merged.step();
             board.addUsage(result.usage());
             String outcome;
             if (!result.claims().isEmpty()) {
                 board.recordClaims(step.id(), step.agent(), result.claims());
+                board.claims().stream().filter(c -> c.stepId().equals(originalId) && !board.isAccepted(c.id()))
+                        .forEach(c -> board.supersede(c.id()));
                 outcome = "REVISED";
             } else if (result.status() == AgentResult.Status.NEEDS) {
                 board.unresolved(step.id(), step.agent(), result.needs(), "no corrected claim");
@@ -177,8 +195,7 @@ public class CritiqueLoop {
     }
 
     /** A conflict with one checked side is settled by the verdicts. With two, neither goes in as fact. */
-    private List<String> resolveConflicts(Blackboard board, List<TraceEntry> trace) {
-        List<String> disputed = new ArrayList<>();
+    private void resolveConflicts(Blackboard board, List<TraceEntry> trace) {
         for (ConflictDetector.Conflict c : conflicts.find(board.claims())) {
             List<ConflictDetector.Side> held = c.sides().stream().filter(s -> board.isAccepted(s.claimId())).toList();
             List<Double> values = held.stream().map(ConflictDetector.Side::value).distinct().toList();
@@ -188,11 +205,9 @@ public class CritiqueLoop {
             } else if (values.size() > 1) {
                 board.addVerdicts(held.stream().map(s -> new Verdict(s.claimId(), Verdict.Outcome.UNRESOLVED,
                         "Supported, but disagrees with another supported claim about " + what + ".")).toList());
-                disputed.add(what + " reported as " + values);
                 note(board, trace, "fact-checker", "UNRESOLVED", what + " reported as " + values);
             }
         }
-        return disputed;
     }
 
     private void note(Blackboard board, List<TraceEntry> trace, String who, String outcome, String detail) {

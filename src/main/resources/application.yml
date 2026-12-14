@@ -74,6 +74,10 @@ analyst:
     # How many specialists may run at once, across all runs. Gemini's rate limit is the reason to keep it low.
     max-concurrency: 3
     step-timeout: 90s
+  hitl:
+    # Below this average confidence in accepted claims (HIGH=1, MEDIUM=0.66, LOW=0.33) a person is asked.
+    min-confidence: 0.5
+    estimated-tokens-per-step: 8000
   critique:
     # 2 = check, let the specialists revise once, check again.
     max-rounds: 2

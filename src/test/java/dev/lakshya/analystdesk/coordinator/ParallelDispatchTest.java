@@ -30,7 +30,8 @@ class ParallelDispatchTest {
         Clock clock = Clock.systemUTC();
         return new ResearchDirector(catalog, new CoordinatorTest.FakePlanner(plan), new Router(catalog, 2),
                 new BudgetGuard(50, 1_000_000, 1000, clock), new FakeStore(), clock,
-                new Dispatcher(concurrency, timeout, clock), new ConflictDetector(), new NoCritique()).run("q");
+                new Dispatcher(concurrency, timeout, clock), new ConflictDetector(), new NoCritique(),
+                new MemoryRuns(), MemoryRuns.policy(), null).run("q");
     }
 
     static void sleep(long millis) {

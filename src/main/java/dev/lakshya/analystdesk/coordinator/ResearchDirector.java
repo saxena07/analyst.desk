@@ -5,6 +5,14 @@ import dev.lakshya.analystdesk.agents.AgentResult;
 import dev.lakshya.analystdesk.api.ResearchNote;
 import dev.lakshya.analystdesk.agents.Task;
 import dev.lakshya.analystdesk.coordinator.RunResult.TraceEntry;
+import dev.lakshya.analystdesk.hitl.EscalationPolicy;
+import dev.lakshya.analystdesk.hitl.HumanRequest;
+import dev.lakshya.analystdesk.hitl.Run;
+import dev.lakshya.analystdesk.hitl.RunRepository;
+import dev.lakshya.analystdesk.hitl.RunState;
+import dev.lakshya.analystdesk.llm.StructuredOutputFailed;
+import dev.lakshya.analystdesk.tools.NotebookTools;
+import dev.lakshya.analystdesk.tools.ToolResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -15,7 +23,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class ResearchDirector {
@@ -31,9 +41,14 @@ public class ResearchDirector {
     private final Dispatcher dispatcher;
     private final ConflictDetector conflicts;
     private final CritiqueLoop critique;
+    private final RunRepository runs;
+    private final EscalationPolicy policy;
+    private final NotebookTools notebook;
+    private final Set<String> active = ConcurrentHashMap.newKeySet();
 
     public ResearchDirector(AgentCatalog agents, Planner planner, Router router, BudgetGuard budget, RunStore store, Clock clock,
-                            Dispatcher dispatcher, ConflictDetector conflicts, CritiqueLoop critique) {
+                            Dispatcher dispatcher, ConflictDetector conflicts, CritiqueLoop critique,
+                            RunRepository runs, EscalationPolicy policy, NotebookTools notebook) {
         this.agents = agents;
         this.planner = planner;
         this.router = router;
@@ -43,78 +58,214 @@ public class ResearchDirector {
         this.dispatcher = dispatcher;
         this.conflicts = conflicts;
         this.critique = critique;
+        this.runs = runs;
+        this.policy = policy;
+        this.notebook = notebook;
     }
 
-    // LESSON: the coordinator loop. The Director decides; specialists only do.
-    // - State: only the Director writes the Blackboard; a specialist gets a read-only text slice.
-    // - Plan: the model plans ONCE. The Router may add steps for a NEEDS, but never re-plans, so one bad
-    //   re-plan cannot send the whole run somewhere new.
-    // - Stopping: the loop ends when no step can run, or when the budget trips. Never because a model "felt done".
-    public RunResult run(String question) {
+    /** Plans, saves, and stops for approval. Autonomous runs (tests, evals) go straight to RUNNING. */
+    public Run start(String question, boolean autonomous) {
         String runId = UUID.randomUUID().toString();
-        // Every line logged during this run (specialists' lines too) carries the run id.
-        try (MDC.MDCCloseable ignored = MDC.putCloseable("runId", runId.substring(0, 8))) {
-            return run(runId, question);
+        try (MDC.MDCCloseable ignored = logContext(runId)) {
+            log.info("Run started (runId={}): {}", runId, question);
+            long t0 = clock.millis();
+            Plan plan = planner.plan(question);
+            Blackboard board = Blackboard.start(runId, question, plan, t0);
+            log.info("Plan accepted in {} ms: {} step(s)", clock.millis() - t0, plan.steps().size());
+            for (PlanStep step : plan.steps()) {
+                log.info("  {} {} after {}: {}", step.id(), step.agent(),
+                        step.dependsOn().isEmpty() ? "nothing" : String.join(", ", step.dependsOn()), oneLine(step.instruction()));
+            }
+            Run run = new Run(runId, question, autonomous ? RunState.RUNNING : RunState.AWAITING_PLAN_APPROVAL, autonomous,
+                    plan, board.export(clock.millis()), List.of(), autonomous ? null : policy.approvePlan(plan),
+                    false, false, null, null);
+            runs.save(run);
+            save(board);
+            return run;
         }
     }
 
-    private RunResult run(String runId, String question) {
-        log.info("Run started (runId={}): {}", runId, question);
+    /** Start to finish with no pauses. Used by tests and evals. */
+    public RunResult run(String question) {
         long t0 = clock.millis();
-
-        Plan plan;
         try {
-            plan = planner.plan(question);
-        } catch (RuntimeException e) {
+            Run run = start(question, true);
+            return result(advance(run.runId()), clock.millis() - t0);
+        } catch (PlanInvalid | StructuredOutputFailed e) {
             log.warn("Planning failed: {}", e.toString());
-            return RunResult.failed(runId, question, "PLAN_FAILED: " + rootMessage(e), clock.millis() - t0);
+            return RunResult.failed(UUID.randomUUID().toString(), question, "PLAN_FAILED: " + rootMessage(e), clock.millis() - t0);
         }
-        Blackboard board = Blackboard.start(runId, question, plan, t0);
-        List<TraceEntry> trace = new ArrayList<>();
-        save(board);
-        log.info("Plan accepted in {} ms: {} step(s)", clock.millis() - t0, plan.steps().size());
-        for (PlanStep step : plan.steps()) {
-            log.info("  {} {} after {}: {}", step.id(), step.agent(),
-                    step.dependsOn().isEmpty() ? "nothing" : String.join(", ", step.dependsOn()), oneLine(step.instruction()));
-        }
+    }
 
-        String partialReason = null;
-        while (true) {
+    // LESSON: the run can stop at any iteration, so every iteration starts by loading state and ends by saving it.
+    // - State: only the Director writes the Blackboard; a specialist gets a read-only text slice.
+    // - Plan: the model plans ONCE. The Router may add steps for a NEEDS, but never re-plans.
+    // - Stopping: no step can run, the budget trips, or a person is needed. Never because a model "felt done".
+    public Run advance(String runId) {
+        // One thread per run: a second caller gets the current state back instead of running it twice.
+        if (!active.add(runId)) {
+            return require(runId);
+        }
+        try (MDC.MDCCloseable ignored = logContext(runId)) {
+            Run run = require(runId);
+            while (run.state() == RunState.RUNNING) {
+                run = oneUnit(run);
+                runs.save(run);
+            }
+            return run;
+        } finally {
+            active.remove(runId);
+        }
+    }
+
+    /** One batch of steps, or the critic stage, or the writing stage. */
+    private Run oneUnit(Run run) {
+        Blackboard board = Blackboard.restore(run.runId(), run.question(), run.board(), clock.millis());
+        List<TraceEntry> trace = new ArrayList<>(run.trace());
+        if (!run.reviewed()) {
+            String reason = run.reason();
             for (Blackboard.StepState blocked : router.blocked(board)) {
                 String why = "a step it depends on did not finish";
                 board.skip(blocked.step().id(), why);
                 trace.add(new TraceEntry(blocked.step().id(), blocked.step().agent(), blocked.step().instruction(), "SKIPPED", why,
-                        clock.millis() - t0, 0, 0));
+                        clock.millis() - board.startedAtMillis(), 0, 0));
                 log.info("Step {} ({}) -> SKIPPED: {}", blocked.step().id(), blocked.step().agent(), why);
             }
             List<PlanStep> ready = router.readySteps(board);
-            if (ready.isEmpty()) {
-                break; // nothing left that can run
+            Optional<String> over = ready.isEmpty() ? Optional.empty() : budget.exceeded(board);
+            if (!ready.isEmpty() && over.isEmpty()) {
+                runBatch(board, ready.subList(0, Math.min(ready.size(), budget.remainingSteps(board))), trace);
+                save(board);
+                return run.progress(board.export(clock.millis()), trace, false, reason);
             }
-            Optional<String> over = budget.exceeded(board);
             if (over.isPresent()) {
-                partialReason = over.get();
-                trace.add(new TraceEntry("-", "-", "-", "BUDGET", partialReason, clock.millis() - t0, 0, 0));
-                log.warn("Stopping before step {}: {}", ready.get(0).id(), partialReason);
-                break;
+                reason = over.get();
+                trace.add(new TraceEntry("-", "-", "-", "BUDGET", reason, clock.millis() - board.startedAtMillis(), 0, 0));
+                log.warn("Stopping before step {}: {}", ready.get(0).id(), reason);
             }
-            runBatch(board, ready.subList(0, Math.min(ready.size(), budget.remainingSteps(board))), trace);
+            // LESSON: producing and judging are separate stages. Nothing reaches the note without passing the critic.
+            critique.review(board, trace);
+            save(board);
+            Run reviewed = run.progress(board.export(clock.millis()), trace, true, reason);
+            Optional<HumanRequest> ask = run.autonomous() || run.answered() ? Optional.empty() : policy.check(board);
+            return ask.map(request -> {
+                log.info("Escalating: {}", request.question());
+                return reviewed.with(RunState.ESCALATED, request);
+            }).orElse(reviewed);
         }
-
-        // LESSON: producing and judging are separate stages. Nothing reaches the note without passing the critic.
-        ResearchNote note = critique.review(board, trace);
-        board.finish(partialReason == null ? Blackboard.Status.COMPLETE : Blackboard.Status.PARTIAL);
+        ResearchNote note = critique.write(board, trace);
+        board.finish(run.reason() == null ? Blackboard.Status.COMPLETE : Blackboard.Status.PARTIAL);
         save(board);
         board.conflicts().forEach(c -> log.warn("Conflict: {} {} {} has different values: {}", c.company(), c.metric(),
                 c.period(), c.sides().stream().map(x -> x.value() + " (" + x.stepId() + ")").toList()));
-        log.info("Run {}: {} step(s) run, {} claim(s), {} open need(s), {} unfinished, {} specialist tokens, {} ms",
+        log.info("Run {}: {} step(s) run, {} claim(s), {} open need(s), {} unfinished, {} specialist tokens",
                 board.status(), board.stepsRun(), board.claims().size(), board.openNeeds().size(),
-                board.unfinished().size(), board.tokensUsed(), clock.millis() - t0);
-        return new RunResult(runId, partialReason == null ? RunResult.Status.COMPLETE : RunResult.Status.PARTIAL, question,
-                partialReason, board.claims(), board.openNeeds(), board.conflicts(), board.steps(),
-                board.unfinished().stream().map(s -> s.step().id()).toList(), trace,
-                board.stepsRun(), board.tokensUsed(), clock.millis() - t0,
-                board.verdicts(), board.bearClaims(), note);
+                board.unfinished().size(), board.tokensUsed());
+        return run.progress(board.export(clock.millis()), trace, true, run.reason()).withNote(note).with(RunState.DONE, null);
+    }
+
+    /** A person's approval of the plan or of a write action. */
+    public Run approve(String runId) {
+        Run run = require(runId);
+        if (run.state() == RunState.AWAITING_PLAN_APPROVAL) {
+            claim(runId, RunState.AWAITING_PLAN_APPROVAL, RunState.RUNNING);
+            runs.save(run.with(RunState.RUNNING, null));
+            return advance(runId);
+        }
+        if (run.state() == RunState.AWAITING_ACTION_APPROVAL) {
+            claim(runId, RunState.AWAITING_ACTION_APPROVAL, RunState.DONE);
+            // LESSON: the write happens here and nowhere else, after a person said yes.
+            ToolResult saved = notebook.saveNote("run-" + runId, run.question(), text(run.note()));
+            Run done = run.with(RunState.DONE, null);
+            runs.save(done);
+            if (!saved.ok()) {
+                throw new IllegalStateException("The note was not saved: " + saved.error().message());
+            }
+            log.info("Note run-{} saved after approval", runId);
+            return done;
+        }
+        throw new WrongState(runId, run.state(), "approve");
+    }
+
+    public Run reject(String runId) {
+        Run run = require(runId);
+        RunState to = switch (run.state()) {
+            case AWAITING_PLAN_APPROVAL, ESCALATED -> RunState.CANCELLED;
+            case AWAITING_ACTION_APPROVAL -> RunState.DONE; // the research stands; only the write is refused
+            default -> throw new WrongState(runId, run.state(), "reject");
+        };
+        claim(runId, run.state(), to);
+        Run next = run.with(to, null);
+        runs.save(next);
+        return next;
+    }
+
+    /** A person's decision on an escalation: the listed claims are accepted, the rest stay out. */
+    public Run answer(String runId, List<String> acceptClaims) {
+        Run run = require(runId);
+        if (run.state() != RunState.ESCALATED) {
+            throw new WrongState(runId, run.state(), "answer");
+        }
+        Blackboard board = Blackboard.restore(run.runId(), run.question(), run.board(), clock.millis());
+        List<String> unknown = acceptClaims.stream().filter(id -> board.claims().stream().noneMatch(c -> c.id().equals(id))).toList();
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("No such claim: " + unknown);
+        }
+        claim(runId, RunState.ESCALATED, RunState.RUNNING);
+        board.addVerdicts(acceptClaims.stream()
+                .map(id -> new Verdict(id, Verdict.Outcome.ACCEPTED, "Accepted by a person.")).toList());
+        List<TraceEntry> trace = new ArrayList<>(run.trace());
+        trace.add(new TraceEntry("-", "human", "-", "ANSWERED", "accepted " + acceptClaims,
+                clock.millis() - board.startedAtMillis(), 0, 0));
+        runs.save(run.progress(board.export(clock.millis()), trace, true, run.reason()).markAnswered().with(RunState.RUNNING, null));
+        return advance(runId);
+    }
+
+    /** Asks to write the finished note to the notebook. Nothing is written until approve(). */
+    public Run requestSave(String runId) {
+        Run run = require(runId);
+        if (run.state() != RunState.DONE || run.note() == null) {
+            throw new WrongState(runId, run.state(), "save a note from");
+        }
+        HumanRequest request = new HumanRequest(HumanRequest.Type.CONFIRM_ACTION, "Save this note to the notebook as run-" + runId + "?",
+                List.of(text(run.note())), List.of("approve", "reject"));
+        claim(runId, RunState.DONE, RunState.AWAITING_ACTION_APPROVAL);
+        Run waiting = run.with(RunState.AWAITING_ACTION_APPROVAL, request);
+        runs.save(waiting);
+        return waiting;
+    }
+
+    public Run require(String runId) {
+        return runs.find(runId).orElseThrow(() -> new NoSuchRun(runId));
+    }
+
+    public RunResult result(Run run, long millis) {
+        Blackboard board = Blackboard.restore(run.runId(), run.question(), run.board(), clock.millis());
+        RunResult.Status status = run.reason() == null ? RunResult.Status.COMPLETE : RunResult.Status.PARTIAL;
+        return new RunResult(run.runId(), status, run.question(), run.reason(), board.claims(), board.openNeeds(),
+                board.conflicts(), board.steps(), board.unfinished().stream().map(x -> x.step().id()).toList(), run.trace(),
+                board.stepsRun(), board.tokensUsed(), millis, board.verdicts(), board.bearClaims(), run.note());
+    }
+
+    private void claim(String runId, RunState from, RunState to) {
+        if (!runs.transition(runId, from, to)) {
+            throw new WrongState(runId, require(runId).state(), "move on");
+        }
+    }
+
+    private static MDC.MDCCloseable logContext(String runId) {
+        // Every line logged during this run (specialists' lines too) carries the run id.
+        return MDC.putCloseable("runId", runId.substring(0, Math.min(8, runId.length())));
+    }
+
+    private static String text(ResearchNote note) {
+        StringBuilder sb = new StringBuilder(note.summary()).append("\n");
+        note.findings().forEach(f -> sb.append("\n- ").append(f.claim()).append(" (").append(f.evidence()).append(')'));
+        if (!note.bearCase().isEmpty()) {
+            sb.append("\n\nBear case:");
+            note.bearCase().forEach(f -> sb.append("\n- ").append(f.claim()).append(" (").append(f.evidence()).append(')'));
+        }
+        return sb.toString();
     }
 
     // LESSON: fan out the ready steps, fan in on the one thread that owns the board. Each specialist's input is

@@ -7,6 +7,8 @@ import dev.lakshya.analystdesk.coordinator.ConflictDetector.Conflict;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -46,6 +48,7 @@ public class Blackboard {
     private final List<Conflict> conflicts = new ArrayList<>();
     private final List<ClaimEntry> bearClaims = new ArrayList<>();
     private final Map<String, Verdict> verdicts = new LinkedHashMap<>();
+    private final Set<String> superseded = new LinkedHashSet<>();
     private final Map<String, Integer> handoffs = new HashMap<>();
     private Status status = Status.RUNNING;
     private int stepsRun;
@@ -61,6 +64,47 @@ public class Blackboard {
         Blackboard b = new Blackboard(runId, question, nowMillis);
         plan.steps().forEach(s -> b.steps.put(s.id(), new StepState(s, StepStatus.PENDING, null, null)));
         return b;
+    }
+
+    /** Everything on the board, for durable storage. */
+    public BoardState export(long nowMillis) {
+        Map<String, Map<String, String>> evidence = new LinkedHashMap<>();
+        allClaims().forEach(c -> evidence.put(c.id(), c.claim().evidence()));
+        return new BoardState(steps(), claims(), bearClaims(), evidence, openNeeds(), conflicts(), verdicts(),
+                new HashMap<>(handoffs), new LinkedHashSet<>(superseded), status, stepsRun, tokensUsed, nowMillis - startedAtMillis);
+    }
+
+    static Blackboard restore(String runId, String question, BoardState s, long nowMillis) {
+        Blackboard b = new Blackboard(runId, question, nowMillis - s.activeMillis());
+        s.steps().forEach(st -> b.steps.put(st.step().id(), st));
+        s.claims().forEach(c -> b.claims.add(withEvidence(c, s.evidence())));
+        s.bearClaims().forEach(c -> b.bearClaims.add(withEvidence(c, s.evidence())));
+        b.openNeeds.addAll(s.openNeeds());
+        b.conflicts.addAll(s.conflicts());
+        b.verdicts.putAll(s.verdicts());
+        b.handoffs.putAll(s.handoffs());
+        b.superseded.addAll(s.superseded());
+        b.status = s.status();
+        b.stepsRun = s.stepsRun();
+        b.tokensUsed = s.tokensUsed();
+        return b;
+    }
+
+    private static ClaimEntry withEvidence(ClaimEntry c, Map<String, Map<String, String>> evidence) {
+        Claim old = c.claim();
+        return new ClaimEntry(c.id(), c.stepId(), c.agent(),
+                new Claim(old.text(), old.citations(), old.confidence(), old.fact(), evidence.get(c.id())));
+    }
+
+    private List<ClaimEntry> allClaims() {
+        List<ClaimEntry> all = new ArrayList<>(claims);
+        all.addAll(bearClaims);
+        return all;
+    }
+
+    /** True if a revision replaced this rejected claim. */
+    public boolean isSuperseded(String claimId) {
+        return superseded.contains(claimId);
     }
 
     // ---- reads: anyone may look ----
@@ -248,6 +292,10 @@ public class Blackboard {
     void recordConflicts(List<Conflict> found) {
         conflicts.clear();
         conflicts.addAll(found);
+    }
+
+    void supersede(String claimId) {
+        superseded.add(claimId);
     }
 
     void addVerdicts(List<Verdict> found) {

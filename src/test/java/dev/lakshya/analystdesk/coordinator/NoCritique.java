@@ -12,7 +12,11 @@ class NoCritique extends CritiqueLoop {
     }
 
     @Override
-    public ResearchNote review(Blackboard board, List<RunResult.TraceEntry> trace) {
+    public void review(Blackboard board, List<RunResult.TraceEntry> trace) {
+    }
+
+    @Override
+    public ResearchNote write(Blackboard board, List<RunResult.TraceEntry> trace) {
         return null;
     }
 }
