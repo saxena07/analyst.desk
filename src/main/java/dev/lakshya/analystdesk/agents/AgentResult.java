@@ -12,6 +12,7 @@ public record AgentResult(
         Status status,
         List<Claim> claims,
         String needs,
+        String needsFrom,         // which specialist can supply the need (e.g. quant-analyst), or null if none can
         ErrorInfo error,
         Usage usage,
         List<String> warnings) {
@@ -33,14 +34,15 @@ public record AgentResult(
     }
 
     public static AgentResult done(String taskId, List<Claim> claims, List<String> warnings, Usage usage) {
-        return new AgentResult(taskId, Status.DONE, claims, null, null, usage, warnings);
+        return new AgentResult(taskId, Status.DONE, claims, null, null, null, usage, warnings);
     }
 
-    public static AgentResult needs(String taskId, String needs, Usage usage) {
-        return new AgentResult(taskId, Status.NEEDS, List.of(), needs, null, usage, List.of());
+    /** needsFrom names the specialist that can supply the need, or is null when no specialist can (missing data). */
+    public static AgentResult needs(String taskId, String needsFrom, String needs, Usage usage) {
+        return new AgentResult(taskId, Status.NEEDS, List.of(), needs, needsFrom, null, usage, List.of());
     }
 
     public static AgentResult failed(String taskId, String code, String message, Usage usage) {
-        return new AgentResult(taskId, Status.FAILED, List.of(), null, new ErrorInfo(code, message), usage, List.of());
+        return new AgentResult(taskId, Status.FAILED, List.of(), null, null, new ErrorInfo(code, message), usage, List.of());
     }
 }

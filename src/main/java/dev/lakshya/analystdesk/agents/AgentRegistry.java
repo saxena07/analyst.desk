@@ -16,7 +16,7 @@ import java.util.Optional;
 
 /** Builds one SpecialistAgent per spec file and lets callers find one by name. It does NOT choose between them. */
 @Component
-public class AgentRegistry {
+public class AgentRegistry implements AgentCatalog {
 
     private final Map<String, SpecialistAgent> agents = new LinkedHashMap<>();
 
@@ -34,10 +34,12 @@ public class AgentRegistry {
         }
     }
 
-    public Optional<SpecialistAgent> find(String name) {
+    @Override
+    public Optional<Agent> find(String name) {
         return Optional.ofNullable(agents.get(name));
     }
 
+    @Override
     public List<AgentSpec> specs() {
         return agents.values().stream().map(SpecialistAgent::spec).toList();
     }

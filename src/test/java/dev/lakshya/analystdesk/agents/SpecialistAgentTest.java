@@ -137,6 +137,20 @@ class SpecialistAgentTest {
     }
 
     @Test
+    void needsNamesTheSpecialistThatCanHelpSoTheCoordinatorCanRouteIt() {
+        FakeModel named = new FakeModel(n -> new AssistantMessage("NEEDS(quant-analyst): the CAGR of gross NPA, FY22 to FY24"));
+        AgentResult r = agent(spec("filing-analyst", 3, 0, "searchFilings"), named, serverTools(), new FakeFormatter(null)).run(task("q"));
+        assertThat(r.status()).isEqualTo(Status.NEEDS);
+        assertThat(r.needsFrom()).isEqualTo("quant-analyst");
+        assertThat(r.needs()).isEqualTo("the CAGR of gross NPA, FY22 to FY24");
+
+        FakeModel unnamed = new FakeModel(n -> new AssistantMessage("NEEDS: nothing about this in the filings"));
+        AgentResult r2 = agent(spec("filing-analyst", 3, 0, "searchFilings"), unnamed, serverTools(), new FakeFormatter(null)).run(task("q"));
+        assertThat(r2.needsFrom()).isNull();
+        assertThat(r2.needs()).isEqualTo("nothing about this in the filings");
+    }
+
+    @Test
     void aSpecialistWhoseToolDoesNotExistReturnsNeedsWithoutCallingTheModel() {
         FakeModel model = new FakeModel(n -> new AssistantMessage("should never be asked"));
         AgentResult r = agent(spec("transcript-analyst", 3, 0, "searchTranscripts"), model, serverTools(), new FakeFormatter(null))

@@ -54,6 +54,11 @@ spring:
             model: gemini-3.5-flash-lite
             temperature: 0.2
 
+logging:
+  pattern:
+    # Shows the research run id (set by ResearchDirector) next to the level; empty outside a run.
+    level: "%5p [%X{runId:-}]"
+
 analyst:
   structured:
     max-attempts: 3
@@ -62,6 +67,14 @@ analyst:
     docs: data/docs
   loop:
     max-steps: 6
+  coordinator:
+    # The same need may be handed to the same specialist at most this many times.
+    max-handoffs: 2
+  budget:
+    # A run stops, and says so, when any one of these is reached. Tokens count the specialists' loops only.
+    max-steps: 12
+    max-tokens: 150000
+    max-seconds: 240
   evals:
     retrieval-set: evals/retrieval-set.json
   rag:

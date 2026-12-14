@@ -46,3 +46,9 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - Why does a specialist return `NEEDS` instead of calling another agent itself?
 - What should a specialist return to its caller: its full conversation, or a summary? Why?
 - Phase 5 asked how to limit which server tools an agent can see. How does `SpecialistAgent` do it, and why is that better than telling the model in the prompt which tools to avoid?
+
+## Phase 9 questions (you answer)
+- Why must the Blackboard have a single writer?
+- What is the difference between the plan and the state?
+- What are the risks of letting the model re-plan after every step?
+- The Router refuses a third handoff of the same need. What would happen in a run with no such rule, and what else besides the handoff limit stops a run?

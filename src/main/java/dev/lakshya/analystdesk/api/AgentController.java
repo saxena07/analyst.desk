@@ -3,7 +3,7 @@ package dev.lakshya.analystdesk.api;
 import dev.lakshya.analystdesk.agents.AgentRegistry;
 import dev.lakshya.analystdesk.agents.AgentResult;
 import dev.lakshya.analystdesk.agents.AgentSpec;
-import dev.lakshya.analystdesk.agents.SpecialistAgent;
+import dev.lakshya.analystdesk.agents.Agent;
 import dev.lakshya.analystdesk.agents.Task;
 import dev.lakshya.analystdesk.agents.ToolSourceUnavailable;
 import jakarta.validation.Valid;
@@ -41,7 +41,7 @@ public class AgentController {
 
     @PostMapping("/agents/{name}/run")
     public ResponseEntity<?> run(@PathVariable String name, @Valid @RequestBody RunRequest request) {
-        SpecialistAgent agent = registry.find(name).orElse(null);
+        Agent agent = registry.find(name).orElse(null);
         if (agent == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "No agent named " + name,
                     "available", registry.specs().stream().map(AgentSpec::name).toList()));

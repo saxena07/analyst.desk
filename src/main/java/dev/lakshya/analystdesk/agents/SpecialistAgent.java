@@ -16,6 +16,8 @@ import org.springframework.ai.tool.ToolCallback;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -25,6 +27,8 @@ import java.util.stream.Collectors;
 public class SpecialistAgent implements Agent {
 
     private static final Logger log = LoggerFactory.getLogger(SpecialistAgent.class);
+    /** "NEEDS(quant-analyst): the figures" or "NEEDS: something missing". Group 1 is the agent name, if given. */
+    private static final Pattern NEEDS = Pattern.compile("(?is)^NEEDS(?:\\(\\s*([a-z0-9-]+)\\s*\\))?\\s*:\\s*(.*)$");
 
     /** What the model fills in when it formats its answer. The ids and usage are ours to set, not the model's. */
     public record Draft(@NotNull Status status, @Valid List<DraftClaim> claims, String needs) {
@@ -69,7 +73,7 @@ public class SpecialistAgent implements Agent {
         if (!missing.isEmpty()) {
             // No model call is made: it would only be tempted to answer without the tool it needs.
             log.info("{} cannot run: tool(s) {} not available", name(), missing);
-            return AgentResult.needs(task.id(), "Tool(s) not available to " + name() + ": " + missing
+            return AgentResult.needs(task.id(), null, "Tool(s) not available to " + name() + ": " + missing
                     + ". Nothing can be answered without them (for example, no data has been ingested for them).",
                     new Usage(0, 0));
         }
@@ -90,10 +94,12 @@ public class SpecialistAgent implements Agent {
         }
 
         // LESSON: the agreed way for a specialist to say "this is not my job": a final answer that starts with
-        // NEEDS:. Code reads it and returns a typed NEEDS. The specialist never calls another agent itself.
+        // NEEDS(agent-name): or NEEDS:. Code reads it and returns a typed NEEDS naming who can help. The specialist
+        // never calls another agent itself; the coordinator routes the handoff.
         String answer = run.answer() == null ? "" : run.answer().strip();
-        if (answer.regionMatches(true, 0, "NEEDS:", 0, 6)) {
-            return AgentResult.needs(task.id(), answer.substring(6).strip(), usage);
+        Matcher needs = NEEDS.matcher(answer);
+        if (needs.matches()) {
+            return AgentResult.needs(task.id(), needs.group(1), needs.group(2).strip(), usage);
         }
         try {
             return toResult(task, answer, run.trace(), usage);
@@ -140,7 +146,7 @@ public class SpecialistAgent implements Agent {
 
         if (draft.status() == Status.NEEDS) {
             String needs = draft.needs() == null || draft.needs().isBlank() ? "Something required is missing." : draft.needs();
-            return AgentResult.needs(task.id(), needs, usage);
+            return AgentResult.needs(task.id(), null, needs, usage);
         }
         if (draft.status() == Status.FAILED || draft.claims() == null) {
             return AgentResult.failed(task.id(), "BAD_OUTPUT", "The answer could not be turned into claims.", usage);
