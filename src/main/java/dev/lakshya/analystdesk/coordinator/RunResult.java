@@ -22,7 +22,12 @@ public record RunResult(String runId, Status status, String question, String rea
 
     /** One line of the run trace. outcome: DONE, PARTIAL, HANDOFF, UNRESOLVED, FAILED, SKIPPED or BUDGET. */
     public record TraceEntry(String stepId, String agent, String instruction, String outcome, String detail,
-                             long startMillis, long millis, int tokens) {
+                             long startMillis, long millis, int tokens, int contextTokens) {
+
+        public TraceEntry(String stepId, String agent, String instruction, String outcome, String detail,
+                          long startMillis, long millis, int tokens) {
+            this(stepId, agent, instruction, outcome, detail, startMillis, millis, tokens, 0);
+        }
     }
 
     static RunResult failed(String runId, String question, String reason, long millis) {

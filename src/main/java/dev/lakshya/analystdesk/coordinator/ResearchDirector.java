@@ -11,6 +11,7 @@ import dev.lakshya.analystdesk.hitl.Run;
 import dev.lakshya.analystdesk.hitl.RunRepository;
 import dev.lakshya.analystdesk.hitl.RunState;
 import dev.lakshya.analystdesk.llm.StructuredOutputFailed;
+import dev.lakshya.analystdesk.memory.ContextBuilder;
 import dev.lakshya.analystdesk.tools.NotebookTools;
 import dev.lakshya.analystdesk.tools.ToolResult;
 import org.slf4j.Logger;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,11 +46,12 @@ public class ResearchDirector {
     private final RunRepository runs;
     private final EscalationPolicy policy;
     private final NotebookTools notebook;
+    private final ContextBuilder contexts;
     private final Set<String> active = ConcurrentHashMap.newKeySet();
 
     public ResearchDirector(AgentCatalog agents, Planner planner, Router router, BudgetGuard budget, RunStore store, Clock clock,
                             Dispatcher dispatcher, ConflictDetector conflicts, CritiqueLoop critique,
-                            RunRepository runs, EscalationPolicy policy, NotebookTools notebook) {
+                            RunRepository runs, EscalationPolicy policy, NotebookTools notebook, ContextBuilder contexts) {
         this.agents = agents;
         this.planner = planner;
         this.router = router;
@@ -61,6 +64,7 @@ public class ResearchDirector {
         this.runs = runs;
         this.policy = policy;
         this.notebook = notebook;
+        this.contexts = contexts;
     }
 
     /** Plans, saves, and stops for approval. Autonomous runs (tests, evals) go straight to RUNNING. */
@@ -145,6 +149,7 @@ public class ResearchDirector {
             }
             // LESSON: producing and judging are separate stages. Nothing reaches the note without passing the critic.
             critique.review(board, trace);
+            board.clearAcceptedEvidence();
             save(board);
             Run reviewed = run.progress(board.export(clock.millis()), trace, true, reason);
             Optional<HumanRequest> ask = run.autonomous() || run.answered() ? Optional.empty() : policy.check(board);
@@ -272,22 +277,28 @@ public class ResearchDirector {
     // built here, BEFORE dispatch, so no worker ever reads a board that is changing under it.
     private void runBatch(Blackboard board, List<PlanStep> batch, List<TraceEntry> trace) {
         List<Dispatcher.Job> jobs = new ArrayList<>();
+        Map<String, Integer> contextTokens = new HashMap<>();
         for (PlanStep step : batch) {
-            String context = board.contextFor(step);
-            Task task = new Task(step.id(), step.instruction(),
-                    context.isBlank() ? Map.of() : Map.of("results of earlier steps", context));
+            ContextBuilder.Context context = contexts.build(step, board);
+            contextTokens.put(step.id(), context.tokens());
+            log.info("Step {} context: {} tokens ({} without budgeting){}{}", step.id(), context.tokens(), context.fullTokens(),
+                    context.compacted() ? ", compacted" : "", context.dropped().isEmpty() ? "" : ", dropped " + context.dropped());
+            context.notes().forEach(n -> trace.add(new TraceEntry("-", "memory", "-", "RECALLED",
+                    step.id() + " was given saved note " + n.noteId() + " (similarity " + Math.round(n.similarity() * 100) + "%)",
+                    clock.millis() - board.startedAtMillis(), 0, 0)));
+            Task task = new Task(step.id(), step.instruction(), context.inputs());
             board.markRunning(step.id());
             jobs.add(new Dispatcher.Job(step, agents.find(step.agent()).orElse(null), task));
         }
         log.info("Dispatching {} step(s) together: {}", batch.size(), batch.stream().map(PlanStep::id).toList());
         for (MergeResult merged : dispatcher.dispatch(jobs)) {
-            merge(board, merged, trace);
+            merge(board, merged, trace, contextTokens.getOrDefault(merged.step().id(), 0));
             board.recordConflicts(conflicts.find(board.claims()));
             save(board);
         }
     }
 
-    private void merge(Blackboard board, MergeResult merged, List<TraceEntry> trace) {
+    private void merge(Blackboard board, MergeResult merged, List<TraceEntry> trace, int contextTokens) {
         PlanStep step = merged.step();
         AgentResult result = merged.result();
         board.addUsage(result.usage());
@@ -326,7 +337,7 @@ public class ResearchDirector {
         }
         String traced = merged.outcome() == MergeResult.Outcome.TIMED_OUT ? "TIMED_OUT" : outcome;
         trace.add(new TraceEntry(step.id(), step.agent(), step.instruction(), traced, detail,
-                merged.startedAtMillis() - board.startedAtMillis(), merged.millis(), tokens));
+                merged.startedAtMillis() - board.startedAtMillis(), merged.millis(), tokens, contextTokens));
         log.info("Step {} ({}) -> {} in {} ms, {} tokens: {}", step.id(), step.agent(), traced, merged.millis(), tokens, detail);
     }
 

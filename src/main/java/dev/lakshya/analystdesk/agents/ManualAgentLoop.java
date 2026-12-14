@@ -1,5 +1,6 @@
 package dev.lakshya.analystdesk.agents;
 
+import dev.lakshya.analystdesk.memory.TokenCounter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -32,6 +33,10 @@ public class ManualAgentLoop {
     private final ChatModel chatModel;
     private final ToolSource toolSource;
     private final String systemPrompt;
+
+    /** The cap on one model call's input. Older tool results are cleared to stay under it. */
+    @Value("${analyst.context.max-call-tokens:12000}")
+    private int maxCallTokens = 12000;
 
     public ManualAgentLoop(ChatModel chatModel, ToolSource toolSource,
                            @Value("classpath:llm/prompts/agent-loop.v3.st") Resource systemPrompt) {
@@ -79,6 +84,8 @@ public class ManualAgentLoop {
 
         int tokens = 0;
         for (int step = 1; step <= maxSteps; step++) {
+            int size = clearOldResults(messages);
+            log.info("Step {}: context about {} tokens (cap {})", step, size, maxCallTokens);
             long t0 = System.nanoTime();
             ChatResponse response = chatModel.call(new Prompt(messages, options));
             AssistantMessage reply = response.getResult().getOutput();
@@ -116,6 +123,38 @@ public class ManualAgentLoop {
         // LESSON: without a cap, a confused model can loop forever and spend money.
         log.warn("Loop stopped at the step limit ({}) without a final answer", maxSteps);
         return LoopResult.stoppedAtLimit(maxSteps, tokens, trace);
+    }
+
+    // LESSON: every turn re-sends the whole conversation, so old tool output is paid for again and again. Once
+    // the model has read a result, it can be replaced by a stub. The newest one stays. Citations are unaffected:
+    // they are checked against the trace, not against this conversation.
+    private int clearOldResults(List<Message> messages) {
+        int size = estimate(messages);
+        int newest = -1;
+        for (int i = 0; i < messages.size(); i++) {
+            if (messages.get(i) instanceof ToolResponseMessage) {
+                newest = i;
+            }
+        }
+        for (int i = 0; i < newest && size > maxCallTokens; i++) {
+            if (messages.get(i) instanceof ToolResponseMessage old) {
+                messages.set(i, ToolResponseMessage.builder().responses(old.getResponses().stream()
+                        .map(r -> new ToolResponse(r.id(), r.name(), "[cleared to save space; call the tool again if needed]"))
+                        .toList()).build());
+                size = estimate(messages);
+            }
+        }
+        return size;
+    }
+
+    private static int estimate(List<Message> messages) {
+        int total = 0;
+        for (Message m : messages) {
+            total += m instanceof ToolResponseMessage t
+                    ? t.getResponses().stream().mapToInt(r -> TokenCounter.estimate(r.responseData())).sum()
+                    : TokenCounter.estimate(m.getText());
+        }
+        return total;
     }
 
     private static int tokensOf(ChatResponse response) {

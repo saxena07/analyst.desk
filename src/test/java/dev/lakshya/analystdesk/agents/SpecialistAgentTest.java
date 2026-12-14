@@ -248,6 +248,21 @@ class SpecialistAgentTest {
     }
 
     @Test
+    void oldToolResultsAreClearedOnceTheCallIsOverItsCap() {
+        String big = "y".repeat(60_000); // about 15,000 tokens, over the 12,000 cap on its own
+        FakeModel model = new FakeModel(n -> n <= 2 ? asks("searchFilings", "{}") : new AssistantMessage("NEEDS: done"));
+        agent(spec("filing-analyst", 4, 0, "searchFilings"), model, List.of(tool("searchFilings", big)), new FakeFormatter(null))
+                .run(task("q"));
+
+        List<String> sent = model.prompts.get(2).getInstructions().stream()
+                .filter(m -> m instanceof org.springframework.ai.chat.messages.ToolResponseMessage)
+                .map(m -> ((org.springframework.ai.chat.messages.ToolResponseMessage) m).getResponses().get(0).responseData())
+                .toList();
+        assertThat(sent.get(0)).startsWith("[cleared");
+        assertThat(sent.get(1)).isEqualTo(big); // the newest result stays
+    }
+
+    @Test
     void theStepLimitGivesFailedWithAReason() {
         FakeModel model = new FakeModel(n -> asks("searchFilings", "{\"query\":\"x\"}")); // never answers
         AgentResult r = agent(spec("filing-analyst", 2, 0, "searchFilings"), model, serverTools(), new FakeFormatter(null)).run(task("q"));

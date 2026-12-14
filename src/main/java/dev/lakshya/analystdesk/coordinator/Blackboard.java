@@ -228,6 +228,17 @@ public class Blackboard {
         return sb.toString();
     }
 
+    /** The claims contextFor() would write out, for compaction. */
+    public List<ClaimEntry> claimsFor(PlanStep step) {
+        List<ClaimEntry> out = new ArrayList<>();
+        for (String dep : step.dependsOn()) {
+            for (String id : chain(dep)) {
+                claims.stream().filter(c -> c.stepId().equals(id)).forEach(out::add);
+            }
+        }
+        return out;
+    }
+
     private List<String> chain(String id) {
         List<String> ids = new ArrayList<>();
         for (String cur = id; cur != null; cur = steps.get(cur).handedOffTo()) {
@@ -292,6 +303,12 @@ public class Blackboard {
     void recordConflicts(List<Conflict> found) {
         conflicts.clear();
         conflicts.addAll(found);
+    }
+
+    /** Raw tool output has done its job once a claim is accepted: keep the claim, drop the bulk. */
+    void clearAcceptedEvidence() {
+        claims.replaceAll(c -> isAccepted(c.id()) ? withEvidence(c, Map.of()) : c);
+        bearClaims.replaceAll(c -> isAccepted(c.id()) ? withEvidence(c, Map.of()) : c);
     }
 
     void supersede(String claimId) {

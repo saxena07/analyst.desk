@@ -1,12 +1,10 @@
 package dev.lakshya.analystdesk.tools;
 
-import org.springframework.stereotype.Component;
-
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
-@Component
+/** For tests. The application uses memory.Notebook. */
 public class InMemoryNoteStore implements NoteStore {
 
     private final ConcurrentMap<String, Note> notes = new ConcurrentHashMap<>();

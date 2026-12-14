@@ -51,7 +51,7 @@ class HumanInTheLoopTest {
         };
         return new ResearchDirector(catalog, new CoordinatorTest.FakePlanner(plan), new Router(catalog, 2), budget,
                 new CoordinatorTest.FakeStore(), clock, dispatcher, new ConflictDetector(), critique, runs,
-                MemoryRuns.policy(), MemoryRuns.notebook(store));
+                MemoryRuns.policy(), MemoryRuns.notebook(store), MemoryRuns.contexts());
     }
 
     FakeAgent quant(double value) {

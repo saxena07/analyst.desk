@@ -131,7 +131,7 @@ class CoordinatorTest {
     static ResearchDirector director(FakeCatalog catalog, Plan plan, BudgetGuard budget, FakeStore store, int maxHandoffs, Clock clock) {
         return new ResearchDirector(catalog, new FakePlanner(plan), new Router(catalog, maxHandoffs), budget, store, clock,
                 new Dispatcher(3, java.time.Duration.ofSeconds(5), clock), new ConflictDetector(), new NoCritique(),
-                new MemoryRuns(), MemoryRuns.policy(), null);
+                new MemoryRuns(), MemoryRuns.policy(), null, MemoryRuns.contexts());
     }
 
     static BudgetGuard roomy(Clock clock) {
@@ -349,7 +349,7 @@ class CoordinatorTest {
 
         RunResult r = new ResearchDirector(catalog, broken, new Router(catalog, 2), roomy(clock), new FakeStore(), clock,
                 new Dispatcher(1, java.time.Duration.ofSeconds(5), clock), new ConflictDetector(), new NoCritique(),
-                new MemoryRuns(), MemoryRuns.policy(), null).run("q");
+                new MemoryRuns(), MemoryRuns.policy(), null, MemoryRuns.contexts()).run("q");
 
         assertThat(r.status()).isEqualTo(RunResult.Status.FAILED);
         assertThat(r.reason()).contains("PLAN_FAILED").contains("no good plan");

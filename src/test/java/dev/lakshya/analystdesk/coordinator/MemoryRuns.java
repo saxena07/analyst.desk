@@ -3,6 +3,10 @@ package dev.lakshya.analystdesk.coordinator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.lakshya.analystdesk.hitl.EscalationPolicy;
+import dev.lakshya.analystdesk.memory.Compactor;
+import dev.lakshya.analystdesk.memory.ContextBuilder;
+import dev.lakshya.analystdesk.memory.Procedures;
+import dev.lakshya.analystdesk.memory.TokenCounter;
 import dev.lakshya.analystdesk.hitl.Run;
 import dev.lakshya.analystdesk.hitl.RunRepository;
 import dev.lakshya.analystdesk.hitl.RunState;
@@ -10,6 +14,7 @@ import dev.lakshya.analystdesk.tools.NoteStore;
 import dev.lakshya.analystdesk.tools.NotebookTools;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -46,6 +51,10 @@ class MemoryRuns implements RunRepository {
     @Override
     public boolean transition(String runId, RunState from, RunState to) {
         return states.replace(runId, from, to);
+    }
+
+    static ContextBuilder contexts() {
+        return new ContextBuilder(new TokenCounter(), new Compactor(), new Procedures(), (q, k) -> List.of(), 3000);
     }
 
     static EscalationPolicy policy() {

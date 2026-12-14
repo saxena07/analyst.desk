@@ -67,3 +67,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - Which decisions should never be delegated to the model, and why?
 - What must be in a `HumanRequest` for a person to decide quickly?
 - How is this state machine similar to what a workflow engine like Temporal gives you?
+
+## Phase 13 questions (you answer)
+- What must survive compaction, and what can be lost safely?
+- How is long-term memory different from RAG over documents?
+- Why load procedures on demand instead of putting them all in the system prompt?
