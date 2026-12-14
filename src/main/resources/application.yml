@@ -70,6 +70,10 @@ analyst:
   coordinator:
     # The same need may be handed to the same specialist at most this many times.
     max-handoffs: 2
+  dispatch:
+    # How many specialists may run at once, across all runs. Gemini's rate limit is the reason to keep it low.
+    max-concurrency: 3
+    step-timeout: 90s
   budget:
     # A run stops, and says so, when any one of these is reached. Tokens count the specialists' loops only.
     max-steps: 12

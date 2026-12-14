@@ -36,7 +36,7 @@ class McpToolSourceTest {
                 prompt.getInstructions().size() == 2
                         ? AssistantMessage.builder().content("").toolCalls(List.of(new ToolCall("1", "function", "getFinancials",
                         "{\"company\":\"HDFCBANK\",\"metric\":\"GNPA_PCT\",\"fiscalYear\":\"FY24\"}"))).build()
-                        : new AssistantMessage("GNPA was 3.0%."))));
+                        : new AssistantMessage("GNPA was 1.24%."))));
         var loop = new ManualAgentLoop(fake, source, new ByteArrayResource("system".getBytes()));
 
         LoopResult result = loop.run("HDFC GNPA FY24?", 4);
@@ -45,7 +45,7 @@ class McpToolSourceTest {
         assertThat(result.trace().get(0).kind()).isEqualTo(LoopTrace.Kind.DISCOVERY);
         assertThat(result.trace().get(0).detail()).contains("getFinancials");
         var toolEntry = result.trace().stream().filter(e -> e.kind() == LoopTrace.Kind.TOOL_CALL).findFirst().orElseThrow();
-        assertThat(toolEntry.detail()).contains("3.0");
+        assertThat(toolEntry.detail()).contains("1.24");
     }
 
     @Test

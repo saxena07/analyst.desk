@@ -13,4 +13,6 @@ Rules:
   and do not try. Reply with one line only: NEEDS(quant-analyst): <exactly which figures or calculation>.
 - If the passages do not contain the answer, reply with one line only: NEEDS: <what is missing from the filings>. (No agent name: nobody can supply it.)
 - Be brief: a few sentences, only what the passages support.
+- If you found some of what was asked but not all, state what you found, with its chunkIds, and put the NEEDS
+  line (only what is still missing) LAST. Never drop something you found.
 - Do not recommend buying, selling or holding any security.

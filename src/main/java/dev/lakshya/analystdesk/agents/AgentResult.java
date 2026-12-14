@@ -23,7 +23,16 @@ public record AgentResult(
     public enum Confidence { HIGH, MEDIUM, LOW }
 
     /** One statement and the evidence it rests on. A claim without a valid citation never leaves the agent. */
-    public record Claim(String text, List<String> citations, Confidence confidence) {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Claim(String text, List<String> citations, Confidence confidence, Fact fact) {
+
+        public Claim(String text, List<String> citations, Confidence confidence) {
+            this(text, citations, confidence, null);
+        }
+    }
+
+    /** The figure inside a claim, as separate fields so code can compare claims. All optional. */
+    public record Fact(String company, String metric, String period, Double value, String unit) {
     }
 
     public record ErrorInfo(String code, String message) {
@@ -39,7 +48,13 @@ public record AgentResult(
 
     /** needsFrom names the specialist that can supply the need, or is null when no specialist can (missing data). */
     public static AgentResult needs(String taskId, String needsFrom, String needs, Usage usage) {
-        return new AgentResult(taskId, Status.NEEDS, List.of(), needs, needsFrom, null, usage, List.of());
+        return needs(taskId, needsFrom, needs, List.of(), List.of(), usage);
+    }
+
+    /** NEEDS can still carry what WAS found: one missing figure must not throw away the others. */
+    public static AgentResult needs(String taskId, String needsFrom, String needs, List<Claim> claims,
+                                    List<String> warnings, Usage usage) {
+        return new AgentResult(taskId, Status.NEEDS, claims, needs, needsFrom, null, usage, warnings);
     }
 
     public static AgentResult failed(String taskId, String code, String message, Usage usage) {

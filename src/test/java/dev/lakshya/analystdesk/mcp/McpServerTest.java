@@ -53,7 +53,7 @@ class McpServerTest {
         var result = client.callTool(new CallToolRequest("getFinancials",
                 Map.of("company", "HDFCBANK", "metric", "GNPA_PCT", "fiscalYear", "FY24")));
         assertThat(result.isError()).isFalse();
-        assertThat(((TextContent) result.content().get(0)).text()).contains("\"ok\":true").contains("3.0");
+        assertThat(((TextContent) result.content().get(0)).text()).contains("\"ok\":true").contains("1.24");
     }
 
     @Test

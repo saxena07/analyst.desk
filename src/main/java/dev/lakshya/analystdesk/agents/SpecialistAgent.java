@@ -1,7 +1,9 @@
 package dev.lakshya.analystdesk.agents;
 
 import dev.lakshya.analystdesk.agents.AgentResult.Claim;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.lakshya.analystdesk.agents.AgentResult.Confidence;
+import dev.lakshya.analystdesk.agents.AgentResult.Fact;
 import dev.lakshya.analystdesk.agents.AgentResult.Status;
 import dev.lakshya.analystdesk.agents.AgentResult.Usage;
 import dev.lakshya.analystdesk.llm.StructuredCaller;
@@ -27,14 +29,24 @@ import java.util.stream.Collectors;
 public class SpecialistAgent implements Agent {
 
     private static final Logger log = LoggerFactory.getLogger(SpecialistAgent.class);
-    /** "NEEDS(quant-analyst): the figures" or "NEEDS: something missing". Group 1 is the agent name, if given. */
-    private static final Pattern NEEDS = Pattern.compile("(?is)^NEEDS(?:\\(\\s*([a-z0-9-]+)\\s*\\))?\\s*:\\s*(.*)$");
+    /**
+     * A line "NEEDS(quant-analyst): the figures" or "NEEDS: something missing". Group 1 is the agent name, if given.
+     * Anything before that line is what the specialist did find.
+     */
+    private static final Pattern NEEDS = Pattern.compile("(?ims)^NEEDS(?:\\(\\s*([a-z0-9-]+)\\s*\\))?\\s*:\\s*(.*)\\z");
+
+    private static final Pattern NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
 
     /** What the model fills in when it formats its answer. The ids and usage are ours to set, not the model's. */
     public record Draft(@NotNull Status status, @Valid List<DraftClaim> claims, String needs) {
     }
 
-    public record DraftClaim(@NotBlank String text, @NotNull List<String> citations, @NotNull Confidence confidence) {
+    public record DraftClaim(@NotBlank String text, @NotNull List<String> citations, @NotNull Confidence confidence,
+                             @JsonProperty(required = false) Fact fact) {
+
+        public DraftClaim(String text, List<String> citations, Confidence confidence) {
+            this(text, citations, confidence, null);
+        }
     }
 
     private final AgentSpec spec;
@@ -93,16 +105,29 @@ public class SpecialistAgent implements Agent {
             return AgentResult.failed(task.id(), "LIMIT_REACHED", run.message(), usage);
         }
 
-        // LESSON: the agreed way for a specialist to say "this is not my job": a final answer that starts with
-        // NEEDS(agent-name): or NEEDS:. Code reads it and returns a typed NEEDS naming who can help. The specialist
+        // LESSON: the agreed way for a specialist to say "something is missing": a line starting with
+        // NEEDS(agent-name): or NEEDS:, alone or after its findings. Code reads it and returns a typed NEEDS naming who can help. The specialist
         // never calls another agent itself; the coordinator routes the handoff.
         String answer = run.answer() == null ? "" : run.answer().strip();
         Matcher needs = NEEDS.matcher(answer);
-        if (needs.matches()) {
-            return AgentResult.needs(task.id(), needs.group(1), needs.group(2).strip(), usage);
+        if (!needs.find()) {
+            return format(task, answer, run.trace(), usage);
         }
+        String from = needs.group(1);
+        String need = needs.group(2).strip();
+        String found = answer.substring(0, needs.start()).strip();
+        if (found.isEmpty()) {
+            return AgentResult.needs(task.id(), from, need, usage); // nothing to format: no second model call
+        }
+        // The findings go through the same claim and citation checks as a complete answer. If they do not
+        // survive, the need is still reported.
+        AgentResult part = format(task, found, run.trace(), usage);
+        return AgentResult.needs(task.id(), from, need, part.claims(), part.warnings(), usage);
+    }
+
+    private AgentResult format(Task task, String answer, List<LoopTrace.Entry> trace, Usage usage) {
         try {
-            return toResult(task, answer, run.trace(), usage);
+            return toResult(task, answer, trace, usage);
         } catch (RuntimeException e) {
             return failedByModel(task, e);
         }
@@ -131,7 +156,7 @@ public class SpecialistAgent implements Agent {
 
                     Rules:
                     - status DONE if the answer addresses the task. status NEEDS (and fill "needs") if the answer says
-                      something required is missing. For NEEDS, claims is an empty list.
+                      something required is missing. Still list every claim the answer does support.
                     - Each claim is ONE statement from the answer. Put the figure itself in the claim text (for
                       example "ICICI Bank gross NPA was 2.0%% in FY24"), not a description of it.
                     - citations: copy, exactly as written in the answer, the identifier(s) that support that claim: a
@@ -139,14 +164,19 @@ public class SpecialistAgent implements Agent {
                       getFinancials(HDFCBANK, GNPA_PCT, FY24). Copy the whole identifier, never shorten it. Never invent one.
                     - confidence HIGH if the claim is stated directly by its source, MEDIUM if it is a summary or an
                       inference from it, LOW if the source only partly supports it.
+                    - fact: ONLY for a claim that states one figure for one bank and one period; otherwise leave it out.
+                      company is the ticker (HDFCBANK, ICICIBANK, SBIN). metric is GNPA_PCT, NNPA_PCT, PCR_PCT or
+                      SLIPPAGE_PCT when it is one of those, else a short UPPER_SNAKE_CASE name. period is like FY24.
+                      value is the number exactly as written in the claim. unit is PERCENT, CRORE, BILLION or MILLION.
                     """.formatted(task.instruction(), answer), Draft.class, attempts);
         } catch (StructuredOutputFailed e) {
             return AgentResult.failed(task.id(), "BAD_OUTPUT", e.getMessage(), usage);
         }
 
-        if (draft.status() == Status.NEEDS) {
-            String needs = draft.needs() == null || draft.needs().isBlank() ? "Something required is missing." : draft.needs();
-            return AgentResult.needs(task.id(), null, needs, usage);
+        boolean missing = draft.status() == Status.NEEDS;
+        String need = draft.needs() == null || draft.needs().isBlank() ? "Something required is missing." : draft.needs();
+        if (missing && (draft.claims() == null || draft.claims().isEmpty())) {
+            return AgentResult.needs(task.id(), null, need, usage);
         }
         if (draft.status() == Status.FAILED || draft.claims() == null) {
             return AgentResult.failed(task.id(), "BAD_OUTPUT", "The answer could not be turned into claims.", usage);
@@ -161,16 +191,33 @@ public class SpecialistAgent implements Agent {
                 warnings.add("Dropped a claim with no valid citation: " + c.text());
                 continue;
             }
-            kept.add(new Claim(c.text(), valid, c.confidence()));
+            kept.add(new Claim(c.text(), valid, c.confidence(), verified(c.fact(), c.text())));
         }
         if (!warnings.isEmpty()) {
             log.warn("{}: {}", name(), warnings);
+        }
+        if (missing) {
+            return AgentResult.needs(task.id(), null, need, kept, warnings, usage);
         }
         if (kept.isEmpty()) {
             return AgentResult.failed(task.id(), "UNCITED_CLAIMS",
                     "No claim had a citation that a tool returned, so nothing was reported.", usage);
         }
         return AgentResult.done(task.id(), kept, warnings, usage);
+    }
+
+    /** A figure is kept only if it is really written in the claim: the formatting model must copy, never compute. */
+    private static Fact verified(Fact fact, String text) {
+        if (fact == null || fact.value() == null) {
+            return null;
+        }
+        Matcher n = NUMBER.matcher(text.replace(",", ""));
+        while (n.find()) {
+            if (Math.abs(Double.parseDouble(n.group()) - fact.value()) < 1e-9) {
+                return fact;
+            }
+        }
+        return null;
     }
 
     private static String render(Task task) {

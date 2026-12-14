@@ -18,6 +18,11 @@ public class BudgetGuard {
         this.clock = clock;
     }
 
+    /** How many more steps may be dispatched, so a batch cannot overshoot the step cap. */
+    public int remainingSteps(Blackboard board) {
+        return Math.max(0, maxSteps - board.stepsRun());
+    }
+
     /** The reason the budget is spent, or empty if the run may continue. */
     public Optional<String> exceeded(Blackboard board) {
         if (board.stepsRun() >= maxSteps) {

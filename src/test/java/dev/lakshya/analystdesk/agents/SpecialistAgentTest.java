@@ -151,6 +151,38 @@ class SpecialistAgentTest {
     }
 
     @Test
+    void findingsBeforeANeedsLineAreKeptAndStillCitationChecked() {
+        FakeModel model = new FakeModel(n -> n == 1 ? asks("getFinancials", "{\"company\":\"HDFCBANK\"}")
+                : new AssistantMessage("GNPA was 1.24% (getFinancials(HDFCBANK, GNPA_PCT, FY24))\nNEEDS: the rupee amount"));
+        var draft = new SpecialistAgent.Draft(Status.DONE, List.of(
+                new SpecialistAgent.DraftClaim("GNPA was 1.24%", List.of("getFinancials(HDFCBANK, GNPA_PCT, FY24)"), Confidence.HIGH),
+                new SpecialistAgent.DraftClaim("Invented", List.of("made-up-id"), Confidence.HIGH)), null);
+
+        AgentResult r = agent(spec("quant-analyst", 4, 0, "getFinancials"), model, serverTools(), new FakeFormatter(draft)).run(task("q"));
+
+        assertThat(r.status()).isEqualTo(Status.NEEDS);
+        assertThat(r.needs()).isEqualTo("the rupee amount");
+        assertThat(r.claims()).extracting(AgentResult.Claim::text).containsExactly("GNPA was 1.24%");
+        assertThat(r.warnings()).hasSize(1);
+    }
+
+    @Test
+    void aFigureIsKeptOnlyIfItIsWrittenInTheClaim() {
+        FakeModel model = new FakeModel(n -> n == 1 ? asks("getFinancials", "{}") : new AssistantMessage("GNPA 1.24"));
+        String cite = "getFinancials(HDFCBANK, GNPA_PCT, FY24)";
+        var draft = new SpecialistAgent.Draft(Status.DONE, List.of(
+                new SpecialistAgent.DraftClaim("GNPA was 1.24%", List.of(cite), Confidence.HIGH,
+                        new AgentResult.Fact("HDFCBANK", "GNPA_PCT", "FY24", 1.24, "PERCENT")),
+                new SpecialistAgent.DraftClaim("GNPA was 1.24%", List.of(cite), Confidence.HIGH,
+                        new AgentResult.Fact("HDFCBANK", "GNPA_PCT", "FY24", 9.9, "PERCENT"))), null);
+
+        AgentResult r = agent(spec("quant-analyst", 4, 0, "getFinancials"), model, serverTools(), new FakeFormatter(draft)).run(task("q"));
+
+        assertThat(r.claims().get(0).fact().value()).isEqualTo(1.24);
+        assertThat(r.claims().get(1).fact()).isNull();
+    }
+
+    @Test
     void aSpecialistWhoseToolDoesNotExistReturnsNeedsWithoutCallingTheModel() {
         FakeModel model = new FakeModel(n -> new AssistantMessage("should never be asked"));
         AgentResult r = agent(spec("transcript-analyst", 3, 0, "searchTranscripts"), model, serverTools(), new FakeFormatter(null))

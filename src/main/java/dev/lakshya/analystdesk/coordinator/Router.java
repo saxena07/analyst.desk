@@ -9,7 +9,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 
 /** Decides what runs next, and turns a specialist's NEEDS into work for another specialist. Reads the board only. */
 @Component
@@ -27,12 +26,13 @@ public class Router {
         this.maxHandoffs = maxHandoffs;
     }
 
-    /** The first pending step whose dependencies are all done. */
-    public Optional<PlanStep> next(Blackboard board) {
+    /** Every pending step whose dependencies are all done: these can run at the same time. */
+    public List<PlanStep> readySteps(Blackboard board) {
         return board.steps().stream()
                 .filter(s -> s.status() == StepStatus.PENDING)
-                .filter(s -> s.step().dependsOn().stream().allMatch(d -> board.effectiveStatus(d) == StepStatus.DONE))
-                .map(StepState::step).findFirst();
+                .filter(s -> s.step().dependsOn().stream().allMatch(d -> board.effectiveStatus(d) == StepStatus.DONE
+                        || board.effectiveStatus(d) == StepStatus.PARTIAL))
+                .map(StepState::step).toList();
     }
 
     /** Pending steps that can never run, because something they depend on failed or could not be resolved. */

@@ -52,3 +52,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - What is the difference between the plan and the state?
 - What are the risks of letting the model re-plan after every step?
 - The Router refuses a third handoff of the same need. What would happen in a run with no such rule, and what else besides the handoff limit stops a run?
+
+## Phase 10 questions (you answer)
+- Why snapshot the board before dispatch instead of passing the live object?
+- When is "wait for all" wrong, and what would you use instead?
+- Where else in the project do you need a concurrency limit, and why?

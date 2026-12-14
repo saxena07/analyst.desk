@@ -32,7 +32,7 @@ class CoordinatorTest {
     static class FakeAgent implements Agent {
         final String name;
         final Function<Task, AgentResult> script;
-        final List<Task> tasks = new ArrayList<>();
+        final List<Task> tasks = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         FakeAgent(String name, Function<Task, AgentResult> script) {
             this.name = name;
@@ -129,7 +129,8 @@ class CoordinatorTest {
     }
 
     static ResearchDirector director(FakeCatalog catalog, Plan plan, BudgetGuard budget, FakeStore store, int maxHandoffs, Clock clock) {
-        return new ResearchDirector(catalog, new FakePlanner(plan), new Router(catalog, maxHandoffs), budget, store, clock);
+        return new ResearchDirector(catalog, new FakePlanner(plan), new Router(catalog, maxHandoffs), budget, store, clock,
+                new Dispatcher(3, java.time.Duration.ofSeconds(5), clock), new ConflictDetector());
     }
 
     static BudgetGuard roomy(Clock clock) {
@@ -216,6 +217,39 @@ class CoordinatorTest {
     }
 
     @Test
+    void whatWasFoundIsKeptAndPassedOnEvenWhenSomethingIsMissing() {
+        FakeAgent quant = new FakeAgent("quant-analyst", t -> t.id().equals("s1")
+                ? AgentResult.needs(t.id(), null, "the rupee amount",
+                        List.of(new Claim("GNPA was 1.24%", List.of("c"), Confidence.HIGH)), List.of(), new Usage(1, 100))
+                : done(t, "compared"));
+        Plan plan = new Plan(List.of(step("s1", "quant-analyst"), step("s2", "quant-analyst", "s1")));
+        Clock clock = new MutableClock();
+
+        RunResult r = director(new FakeCatalog(quant), plan, roomy(clock), new FakeStore(), 2, clock).run("q");
+
+        assertThat(r.steps()).extracting(Blackboard.StepState::status).containsExactly(StepStatus.PARTIAL, StepStatus.DONE);
+        assertThat(r.claims()).hasSize(2);
+        assertThat(r.openNeeds()).extracting(Blackboard.OpenNeed::need).containsExactly("the rupee amount");
+        assertThat(quant.tasks.get(1).inputs().get("results of earlier steps")).contains("GNPA was 1.24%");
+    }
+
+    @Test
+    void findingsSurviveAHandoffThatLeadsNowhere() {
+        FakeAgent quant = new FakeAgent("quant-analyst", t -> t.id().equals("s1")
+                ? AgentResult.needs(t.id(), "filing-analyst", "the rupee amount",
+                        List.of(new Claim("GNPA was 1.24%", List.of("c"), Confidence.HIGH)), List.of(), new Usage(1, 100))
+                : done(t, "compared"));
+        FakeAgent filing = new FakeAgent("filing-analyst", t -> AgentResult.failed(t.id(), "MODEL_ERROR", "429", null));
+        Plan plan = new Plan(List.of(step("s1", "quant-analyst"), step("s2", "quant-analyst", "s1")));
+        Clock clock = new MutableClock();
+
+        RunResult r = director(new FakeCatalog(quant, filing), plan, roomy(clock), new FakeStore(), 2, clock).run("q");
+
+        assertThat(r.trace()).extracting(RunResult.TraceEntry::stepId).containsExactly("s1", "s3", "s2");
+        assertThat(quant.tasks.get(1).inputs().get("results of earlier steps")).contains("GNPA was 1.24%");
+    }
+
+    @Test
     void aTightBudgetReturnsPartialAndListsTheStepsThatNeverRan() {
         FakeAgent quant = new FakeAgent("quant-analyst", t -> done(t, "x"));
         Plan plan = new Plan(List.of(step("s1", "quant-analyst"), step("s2", "quant-analyst"), step("s3", "quant-analyst")));
@@ -233,7 +267,7 @@ class CoordinatorTest {
     @Test
     void theTokenBudgetAndTheTimeBudgetStopARunToo() {
         FakeAgent quant = new FakeAgent("quant-analyst", t -> done(t, "x")); // 100 tokens each
-        Plan plan = new Plan(List.of(step("s1", "quant-analyst"), step("s2", "quant-analyst")));
+        Plan plan = new Plan(List.of(step("s1", "quant-analyst"), step("s2", "quant-analyst", "s1")));
         MutableClock clock = new MutableClock();
 
         RunResult byTokens = director(new FakeCatalog(quant), plan, new BudgetGuard(50, 100, 1000, clock), new FakeStore(), 2, clock).run("q");
@@ -300,7 +334,8 @@ class CoordinatorTest {
         Clock clock = new MutableClock();
         FakeCatalog catalog = new FakeCatalog();
 
-        RunResult r = new ResearchDirector(catalog, broken, new Router(catalog, 2), roomy(clock), new FakeStore(), clock).run("q");
+        RunResult r = new ResearchDirector(catalog, broken, new Router(catalog, 2), roomy(clock), new FakeStore(), clock,
+                new Dispatcher(1, java.time.Duration.ofSeconds(5), clock), new ConflictDetector()).run("q");
 
         assertThat(r.status()).isEqualTo(RunResult.Status.FAILED);
         assertThat(r.reason()).contains("PLAN_FAILED").contains("no good plan");

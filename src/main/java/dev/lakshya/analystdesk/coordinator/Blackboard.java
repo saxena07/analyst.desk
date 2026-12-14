@@ -2,6 +2,7 @@ package dev.lakshya.analystdesk.coordinator;
 
 import dev.lakshya.analystdesk.agents.AgentResult;
 import dev.lakshya.analystdesk.agents.AgentResult.Claim;
+import dev.lakshya.analystdesk.coordinator.ConflictDetector.Conflict;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,8 +20,8 @@ public class Blackboard {
 
     public enum Status { RUNNING, COMPLETE, PARTIAL }
 
-    /** UNRESOLVED: the step needs something no specialist can supply. HANDED_OFF: its need became a new step. */
-    public enum StepStatus { PENDING, RUNNING, DONE, HANDED_OFF, UNRESOLVED, FAILED, SKIPPED }
+    /** PARTIAL: some claims, and something nobody can supply. UNRESOLVED: the step needs something no specialist can supply. HANDED_OFF: its need became a new step. */
+    public enum StepStatus { PENDING, RUNNING, DONE, PARTIAL, HANDED_OFF, UNRESOLVED, FAILED, SKIPPED }
 
     public record StepState(PlanStep step, StepStatus status, String detail, String handedOffTo) {
     }
@@ -32,7 +33,7 @@ public class Blackboard {
     }
 
     public record Snapshot(String runId, String question, Status status, List<StepState> steps, List<ClaimEntry> claims,
-                           List<OpenNeed> openNeeds, int stepsRun, int tokensUsed) {
+                           List<OpenNeed> openNeeds, List<Conflict> conflicts, int stepsRun, int tokensUsed) {
     }
 
     private final String runId;
@@ -41,6 +42,7 @@ public class Blackboard {
     private final Map<String, StepState> steps = new LinkedHashMap<>();
     private final List<ClaimEntry> claims = new ArrayList<>();
     private final List<OpenNeed> openNeeds = new ArrayList<>();
+    private final List<Conflict> conflicts = new ArrayList<>();
     private final Map<String, Integer> handoffs = new HashMap<>();
     private Status status = Status.RUNNING;
     private int stepsRun;
@@ -100,6 +102,10 @@ public class Blackboard {
         return List.copyOf(openNeeds);
     }
 
+    public List<Conflict> conflicts() {
+        return List.copyOf(conflicts);
+    }
+
     public int handoffsFor(String key) {
         return handoffs.getOrDefault(key, 0);
     }
@@ -109,10 +115,18 @@ public class Blackboard {
                 .filter(s -> s.status() == StepStatus.PENDING || s.status() == StepStatus.RUNNING).toList();
     }
 
-    /** A handed-off step is only as done as the step its need became. */
+    /**
+     * A handed-off step is only as done as the step its need became. But if that handoff leads nowhere, whatever was
+     * found along the way still counts: the step is PARTIAL, not lost.
+     */
     public StepStatus effectiveStatus(String id) {
         StepState s = steps.get(id);
-        return s.status() == StepStatus.HANDED_OFF ? effectiveStatus(s.handedOffTo()) : s.status();
+        if (s.status() != StepStatus.HANDED_OFF) {
+            return s.status();
+        }
+        StepStatus next = effectiveStatus(s.handedOffTo());
+        boolean deadEnd = next == StepStatus.FAILED || next == StepStatus.UNRESOLVED || next == StepStatus.SKIPPED;
+        return deadEnd && claims.stream().anyMatch(c -> c.stepId().equals(id)) ? StepStatus.PARTIAL : next;
     }
 
     /** What a specialist is allowed to know about earlier work: the claims of the steps it depends on, as text. */
@@ -140,7 +154,7 @@ public class Blackboard {
     }
 
     public Snapshot snapshot() {
-        return new Snapshot(runId, question, status, steps(), claims(), openNeeds(), stepsRun, tokensUsed);
+        return new Snapshot(runId, question, status, steps(), claims(), openNeeds(), conflicts(), stepsRun, tokensUsed);
     }
 
     // ---- writes: the Director only (package-private) ----
@@ -153,6 +167,17 @@ public class Blackboard {
     void recordClaims(String id, String agent, List<Claim> newClaims) {
         newClaims.forEach(c -> claims.add(new ClaimEntry(id, agent, c)));
         replace(id, StepStatus.DONE, newClaims.size() + " claim(s)", null);
+    }
+
+    /** Claims found by a step that still needs something. The step's status is decided by what happens to the need. */
+    void addClaims(String id, String agent, List<Claim> found) {
+        found.forEach(c -> claims.add(new ClaimEntry(id, agent, c)));
+    }
+
+    /** Some of it was found and nobody can supply the rest: later steps may still use what there is. */
+    void partial(String id, String agent, String need, String reason) {
+        openNeeds.add(new OpenNeed(id, agent, need, reason));
+        replace(id, StepStatus.PARTIAL, reason, null);
     }
 
     void handOff(String fromId, PlanStep newStep, String key) {
@@ -178,6 +203,12 @@ public class Blackboard {
         if (usage != null) {
             tokensUsed += usage.tokens();
         }
+    }
+
+    /** Replaces the list: conflicts are recalculated from all claims after each batch. */
+    void recordConflicts(List<Conflict> found) {
+        conflicts.clear();
+        conflicts.addAll(found);
     }
 
     void finish(Status finalStatus) {

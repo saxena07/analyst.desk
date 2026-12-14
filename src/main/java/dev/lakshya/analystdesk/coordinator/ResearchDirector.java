@@ -1,6 +1,5 @@
 package dev.lakshya.analystdesk.coordinator;
 
-import dev.lakshya.analystdesk.agents.Agent;
 import dev.lakshya.analystdesk.agents.AgentCatalog;
 import dev.lakshya.analystdesk.agents.AgentResult;
 import dev.lakshya.analystdesk.agents.Task;
@@ -28,14 +27,19 @@ public class ResearchDirector {
     private final BudgetGuard budget;
     private final RunStore store;
     private final Clock clock;
+    private final Dispatcher dispatcher;
+    private final ConflictDetector conflicts;
 
-    public ResearchDirector(AgentCatalog agents, Planner planner, Router router, BudgetGuard budget, RunStore store, Clock clock) {
+    public ResearchDirector(AgentCatalog agents, Planner planner, Router router, BudgetGuard budget, RunStore store, Clock clock,
+                            Dispatcher dispatcher, ConflictDetector conflicts) {
         this.agents = agents;
         this.planner = planner;
         this.router = router;
         this.budget = budget;
         this.store = store;
         this.clock = clock;
+        this.dispatcher = dispatcher;
+        this.conflicts = conflicts;
     }
 
     // LESSON: the coordinator loop. The Director decides; specialists only do.
@@ -76,52 +80,59 @@ public class ResearchDirector {
             for (Blackboard.StepState blocked : router.blocked(board)) {
                 String why = "a step it depends on did not finish";
                 board.skip(blocked.step().id(), why);
+                trace.add(new TraceEntry(blocked.step().id(), blocked.step().agent(), blocked.step().instruction(), "SKIPPED", why,
+                        clock.millis() - t0, 0, 0));
                 log.info("Step {} ({}) -> SKIPPED: {}", blocked.step().id(), blocked.step().agent(), why);
-                trace.add(new TraceEntry(blocked.step().id(), blocked.step().agent(), blocked.step().instruction(), "SKIPPED", why, 0, 0));
             }
-            Optional<PlanStep> next = router.next(board);
-            if (next.isEmpty()) {
+            List<PlanStep> ready = router.readySteps(board);
+            if (ready.isEmpty()) {
                 break; // nothing left that can run
             }
             Optional<String> over = budget.exceeded(board);
             if (over.isPresent()) {
                 partialReason = over.get();
-                trace.add(new TraceEntry("-", "-", "-", "BUDGET", partialReason, 0, 0));
-                log.warn("Stopping before step {}: {}", next.get().id(), partialReason);
+                trace.add(new TraceEntry("-", "-", "-", "BUDGET", partialReason, clock.millis() - t0, 0, 0));
+                log.warn("Stopping before step {}: {}", ready.get(0).id(), partialReason);
                 break;
             }
-            runStep(board, next.get(), trace);
-            save(board);
+            runBatch(board, ready.subList(0, Math.min(ready.size(), budget.remainingSteps(board))), trace);
         }
 
         board.finish(partialReason == null ? Blackboard.Status.COMPLETE : Blackboard.Status.PARTIAL);
         save(board);
+        board.conflicts().forEach(c -> log.warn("Conflict: {} {} {} has different values: {}", c.company(), c.metric(),
+                c.period(), c.sides().stream().map(x -> x.value() + " (" + x.stepId() + ")").toList()));
         log.info("Run {}: {} step(s) run, {} claim(s), {} open need(s), {} unfinished, {} specialist tokens, {} ms",
                 board.status(), board.stepsRun(), board.claims().size(), board.openNeeds().size(),
                 board.unfinished().size(), board.tokensUsed(), clock.millis() - t0);
         return new RunResult(runId, partialReason == null ? RunResult.Status.COMPLETE : RunResult.Status.PARTIAL, question,
-                partialReason, board.claims(), board.openNeeds(), board.steps(),
+                partialReason, board.claims(), board.openNeeds(), board.conflicts(), board.steps(),
                 board.unfinished().stream().map(s -> s.step().id()).toList(), trace,
                 board.stepsRun(), board.tokensUsed(), clock.millis() - t0);
     }
 
-    private void runStep(Blackboard board, PlanStep step, List<TraceEntry> trace) {
-        board.markRunning(step.id());
-        long s0 = System.nanoTime();
-        AgentResult result;
-        Agent agent = agents.find(step.agent()).orElse(null);
-        if (agent == null) {
-            result = AgentResult.failed(step.id(), "UNKNOWN_AGENT", "No specialist named " + step.agent(), null);
-        } else {
+    // LESSON: fan out the ready steps, fan in on the one thread that owns the board. Each specialist's input is
+    // built here, BEFORE dispatch, so no worker ever reads a board that is changing under it.
+    private void runBatch(Blackboard board, List<PlanStep> batch, List<TraceEntry> trace) {
+        List<Dispatcher.Job> jobs = new ArrayList<>();
+        for (PlanStep step : batch) {
             String context = board.contextFor(step);
-            log.info("Step {} -> starting {} ({} chars of earlier results passed in)", step.id(), step.agent(), context.length());
-            try {
-                result = agent.run(new Task(step.id(), step.instruction(), context.isBlank() ? Map.of() : Map.of("results of earlier steps", context)));
-            } catch (RuntimeException e) {
-                // A specialist should return FAILED, not throw. If one throws anyway, the run must survive it.
-                result = AgentResult.failed(step.id(), "AGENT_ERROR", rootMessage(e), null);
-            }
+            Task task = new Task(step.id(), step.instruction(),
+                    context.isBlank() ? Map.of() : Map.of("results of earlier steps", context));
+            board.markRunning(step.id());
+            jobs.add(new Dispatcher.Job(step, agents.find(step.agent()).orElse(null), task));
         }
+        log.info("Dispatching {} step(s) together: {}", batch.size(), batch.stream().map(PlanStep::id).toList());
+        for (MergeResult merged : dispatcher.dispatch(jobs)) {
+            merge(board, merged, trace);
+            board.recordConflicts(conflicts.find(board.claims()));
+            save(board);
+        }
+    }
+
+    private void merge(Blackboard board, MergeResult merged, List<TraceEntry> trace) {
+        PlanStep step = merged.step();
+        AgentResult result = merged.result();
         board.addUsage(result.usage());
         int tokens = result.usage() == null ? 0 : result.usage().tokens();
         String outcome;
@@ -133,11 +144,17 @@ public class ResearchDirector {
                 detail = result.claims().size() + " claim(s)";
             }
             case NEEDS -> {
+                // LESSON: keep what was found. A gap in one figure must not discard the rest.
+                board.addClaims(step.id(), step.agent(), result.claims());
                 Router.Handoff h = router.stepFor(result, step, board);
                 if (h.step() != null) {
                     board.handOff(step.id(), h.step(), h.key());
                     outcome = "HANDOFF";
                     detail = "needs " + result.needsFrom() + ": " + result.needs() + " -> new step " + h.step().id();
+                } else if (!result.claims().isEmpty()) {
+                    board.partial(step.id(), step.agent(), result.needs(), h.refusal());
+                    outcome = "PARTIAL";
+                    detail = result.claims().size() + " claim(s); " + h.refusal();
                 } else {
                     board.unresolved(step.id(), step.agent(), result.needs(), h.refusal());
                     outcome = "UNRESOLVED";
@@ -150,9 +167,10 @@ public class ResearchDirector {
                 detail = result.error().code() + ": " + result.error().message();
             }
         }
-        long millis = (System.nanoTime() - s0) / 1_000_000;
-        trace.add(new TraceEntry(step.id(), step.agent(), step.instruction(), outcome, detail, millis, tokens));
-        log.info("Step {} ({}) -> {} in {} ms, {} tokens: {}", step.id(), step.agent(), outcome, millis, tokens, detail);
+        String traced = merged.outcome() == MergeResult.Outcome.TIMED_OUT ? "TIMED_OUT" : outcome;
+        trace.add(new TraceEntry(step.id(), step.agent(), step.instruction(), traced, detail,
+                merged.startedAtMillis() - board.startedAtMillis(), merged.millis(), tokens));
+        log.info("Step {} ({}) -> {} in {} ms, {} tokens: {}", step.id(), step.agent(), traced, merged.millis(), tokens, detail);
     }
 
     /** Saving is best effort: a database that is down must not lose the answer the user is waiting for. */
