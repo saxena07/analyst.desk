@@ -59,7 +59,12 @@ public class Router {
         if (catalog.find(target).isEmpty()) {
             return refuse("there is no specialist named " + target);
         }
-        // LESSON: a stopping rule. Without a cap, two agents can hand the same need back and forth forever.
+        // LESSON: no handing back. If the target already passed work along this chain, returning it makes a loop.
+        // This compares agent names, so a model cannot get round it by rewording the need.
+        if (board.requestersOf(from.id()).contains(target)) {
+            return refuse(target + " already passed this on, so " + from.agent() + " cannot hand it back: " + need);
+        }
+        // LESSON: a second stopping rule, across different chains. Without a cap, two agents can hand the same need back and forth forever.
         String key = target + "|" + need.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").strip();
         if (board.handoffsFor(key) >= maxHandoffs) {
             return refuse("the same need was already handed to " + target + " " + maxHandoffs + " times: " + need);

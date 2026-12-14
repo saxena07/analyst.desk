@@ -185,20 +185,32 @@ class CoordinatorTest {
     }
 
     @Test
-    void aSpecialistThatKeepsAskingForTheSameThingIsStoppedAtTheHandoffLimit() {
-        // Filing always needs quant for "A"; quant always needs filing for "B". Left alone this runs forever.
-        FakeAgent filing = new FakeAgent("filing-analyst", t -> needs(t, "quant-analyst", "A"));
-        FakeAgent quant = new FakeAgent("quant-analyst", t -> needs(t, "filing-analyst", "B"));
+    void aNeedIsNeverHandedBackEvenWhenItIsReworded() {
+        // Each asks the other, in different words every time, so matching the text would not catch it.
+        FakeAgent filing = new FakeAgent("filing-analyst", t -> needs(t, "quant-analyst", "figure, asked by " + t.id()));
+        FakeAgent quant = new FakeAgent("quant-analyst", t -> needs(t, "filing-analyst", "text, asked by " + t.id()));
         Clock clock = new MutableClock();
 
         RunResult r = director(new FakeCatalog(filing, quant), new Plan(List.of(step("s1", "filing-analyst"))), roomy(clock),
                 new FakeStore(), 2, clock).run("q");
 
         assertThat(r.status()).isEqualTo(RunResult.Status.COMPLETE);
-        assertThat(filing.tasks.size() + quant.tasks.size()).isEqualTo(5); // 2 handoffs each way, then the 3rd is refused
-        assertThat(r.openNeeds()).hasSize(1);
-        assertThat(r.openNeeds().get(0).reason()).contains("already handed").contains("2 times");
-        assertThat(r.trace().get(r.trace().size() - 1).outcome()).isEqualTo("UNRESOLVED");
+        assertThat(filing.tasks.size() + quant.tasks.size()).isEqualTo(2);
+        assertThat(r.openNeeds()).extracting(Blackboard.OpenNeed::reason).singleElement().asString().contains("cannot hand it back");
+    }
+
+    @Test
+    void theSameNeedFromSeparateStepsIsHandedOffAtMostTwice() {
+        FakeAgent filing = new FakeAgent("filing-analyst", t -> needs(t, "quant-analyst", "A"));
+        FakeAgent quant = new FakeAgent("quant-analyst", t -> done(t, "x"));
+        Plan plan = new Plan(List.of(step("s1", "filing-analyst"), step("s2", "filing-analyst"), step("s3", "filing-analyst")));
+        Clock clock = new MutableClock();
+
+        RunResult r = director(new FakeCatalog(filing, quant), plan, roomy(clock), new FakeStore(), 2, clock).run("q");
+
+        assertThat(quant.tasks).hasSize(2);
+        assertThat(r.openNeeds()).extracting(Blackboard.OpenNeed::reason).singleElement().asString()
+                .contains("already handed").contains("2 times");
     }
 
     @Test

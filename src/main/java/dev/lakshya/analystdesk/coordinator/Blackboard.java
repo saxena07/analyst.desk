@@ -115,6 +115,21 @@ public class Blackboard {
                 .filter(s -> s.status() == StepStatus.PENDING || s.status() == StepStatus.RUNNING).toList();
     }
 
+    /** The agents whose handoffs led to this step, nearest first. Empty for a step from the plan. */
+    public List<String> requestersOf(String id) {
+        List<String> agents = new ArrayList<>();
+        String current = id;
+        while (current != null) {
+            String child = current;
+            current = steps.values().stream().filter(x -> child.equals(x.handedOffTo()))
+                    .map(x -> x.step().id()).findFirst().orElse(null);
+            if (current != null) {
+                agents.add(steps.get(current).step().agent());
+            }
+        }
+        return agents;
+    }
+
     /**
      * A handed-off step is only as done as the step its need became. But if that handoff leads nowhere, whatever was
      * found along the way still counts: the step is PARTIAL, not lost.
