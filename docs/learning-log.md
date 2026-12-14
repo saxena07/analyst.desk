@@ -77,3 +77,8 @@ Answer each phase's "Check your understanding" questions here, in your own words
 - Why can't prompt instructions alone stop indirect injection?
 - Which of your defenses would still hold if the model were fully fooled?
 - What should the audit log contain to explain one bad action after the fact?
+
+## Phase 15 questions (you answer)
+- Why measure the trajectory and not just the final answer?
+- How do you know your judge is not wrong in a consistent way?
+- How much score difference between two versions is real, given run-to-run variation?

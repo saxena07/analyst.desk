@@ -1,0 +1,27 @@
+[ {
+  "questionId" : "trend-1",
+  "category" : "trend",
+  "systemVersion" : "single@2e1ba9b",
+  "promptVersion" : "83a20215",
+  "answerCorrect" : true,
+  "faithfulness" : 1.0,
+  "trajectoryOk" : true,
+  "steps" : 2,
+  "tokens" : 2615,
+  "latencyMillis" : 7579,
+  "answer" : "HDFC Bank gross NPA was 1.12% in FY23 HDFC Bank gross NPA was 1.24% in FY24",
+  "error" : null
+}, {
+  "questionId" : "comparison-1",
+  "category" : "comparison",
+  "systemVersion" : "single@2e1ba9b",
+  "promptVersion" : "83a20215",
+  "answerCorrect" : true,
+  "faithfulness" : 1.0,
+  "trajectoryOk" : true,
+  "steps" : 2,
+  "tokens" : 2671,
+  "latencyMillis" : 6529,
+  "answer" : "In FY24, HDFC Bank had a gross NPA percentage of 1.24% ICICI Bank had a gross NPA percentage of 2.26% HDFC Bank had the lower gross NPA percentage between the two",
+  "error" : null
+} ]

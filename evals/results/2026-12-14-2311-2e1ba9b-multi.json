@@ -1,0 +1,27 @@
+[ {
+  "questionId" : "trend-1",
+  "category" : "trend",
+  "systemVersion" : "multi@2e1ba9b",
+  "promptVersion" : "83a20215",
+  "answerCorrect" : true,
+  "faithfulness" : 1.0,
+  "trajectoryOk" : true,
+  "steps" : 2,
+  "tokens" : 25440,
+  "latencyMillis" : 25861,
+  "answer" : "HDFC Bank's Gross NPA percentage was 1.12% in FY23. [c1, c4] In FY24, the Gross NPA percentage increased to 1.24%. [c2, c3] HDFC Bank Gross NPA percentage for FY23 was 1.12% HDFC Bank Gross NPA percentage for FY24 was 1.24% Gross Non-Performing Assets (GNPAs) stood at 1.24 per cent of gross advances in FY24. Gross Non-Performing Assets (GNPAs) stood at 1.12 per cent of gross advances in the previous year FY23.",
+  "error" : null
+}, {
+  "questionId" : "comparison-1",
+  "category" : "comparison",
+  "systemVersion" : "multi@2e1ba9b",
+  "promptVersion" : "83a20215",
+  "answerCorrect" : true,
+  "faithfulness" : 1.0,
+  "trajectoryOk" : false,
+  "steps" : 5,
+  "tokens" : 30142,
+  "latencyMillis" : 63397,
+  "answer" : "HDFC Bank's Gross NPA percentage for FY24 is 1.24%. [c1] ICICI Bank's Gross NPA percentage for FY24 is 2.26%. [c2] Comparing the two banks for FY24, HDFC Bank has the lowest Gross NPA percentage at 1.24% and ICICI Bank has the highest at 2.26%. [c1, c2, c41] HDFC Bank's Gross NPA percentage for FY24 is 1.24% ICICI Bank's Gross NPA percentage for FY24 is 2.26% Gross Non-Performing Assets (GNPAs) stood at 1.24 per cent of Gross Advances as at March 31, 2024 Gross Non-Performing Assets (GNPAs) stood at 1.12 per cent in the previous year (FY23) Net NPA ratio stood at 0.33 per cent as at March 31, 2024 Net NPA ratio stood at 0.27 per cent in the previous year (FY23) The Coverage Ratio based on specific provisions alone excluding write-offs was 74.0 per cent for FY24 The Coverage Ratio including general, floating and contingent provisions was 195.3 per cent for FY24 Gross NPA opening balance for FY24 was ₹18,019.03 crore Gross NPA addition on amalgamation for FY24 was ₹12,281.15 crore Gross NPA additions during the year for FY24 were ₹27,980.95 crore Gross NPA reductions during the year for FY24 were ₹27,107.81 crore Gross NPA upgradations for FY24 were ₹11,893.91 crore Gross NPA recoveries excluding upgraded accounts for FY24 were ₹4,183.95 crore Gross NPA technical/prudential write-offs for FY24 were ₹9,343.08 crore Gross NPA other write-offs for FY24 were ₹1,686.87 crore Gross NPA closing balance for FY24 was ₹31,173.32 crore Total GNPA as a ratio of Customer Assets was reported at 1.23% for FY24 Total GNPA as a ratio of Customer Assets was reported at 1.23% Ratios are measured as a percentage of Gross Advances The financial figures for FY24 and FY23 are not directly comparable due to the amalgamation/merger of erstwhile HDFC Limited with HDFC Bank effective during the year Gross NPA ratio to gross advances was 2.26% at March 31, 2024 Gross NPA ratio to gross advances was 2.87% at March 31, 2023 The net NPA ratio to net advances was 0.45% at March 31, 2024 The net NPA ratio to net advances was 0.51% at March 31, 2023 The ratio of net NPAs to net customer assets was 0.42% at March 31, 2024 The ratio of net NPAs to net customer assets was 0.48% at March 31, 2023 The provision coverage ratio was 80.3% at March 31, 2024 The provision coverage ratio was 82.8% at March 31, 2023 Gross additions to NPAs were ₹190.27 billion in fiscal 2024 Gross additions to NPAs were ₹186.41 billion in fiscal 2023 Net additions to NPAs were ₹34.04 billion in fiscal 2024 Net additions to NPAs were ₹20.38 billion in fiscal 2023 Recoveries and upgrades amounted to ₹156.23 billion in fiscal 2024 Write-offs amounted to ₹60.92 billion in fiscal 2024 Sales of non-performing assets amounted to ₹5.35 billion in fiscal 2024 Gross NPAs (net of write-offs) were ₹311.84 billion at March 31, 2023 Gross NPAs (net of write-offs) were ₹279.62 billion at March 31, 2024 Net NPAs were ₹51.55 billion at March 31, 2023 Net NPAs were ₹53.78 billion at March 31, 2024 Comparing the two banks for FY24, HDFC Bank has the lowest Gross NPA percentage at 1.24% and ICICI Bank has the highest at 2.26%",
+  "error" : null
+} ]
